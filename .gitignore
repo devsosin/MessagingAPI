@@ -102,3 +102,5 @@ $RECYCLE.BIN/
 *.lnk
 
 # End of https://www.toptal.com/developers/gitignore/api/rust,visualstudiocode,windows,macos
+### Work logs (local only)
+log/
