@@ -66,7 +66,7 @@ pub enum Outcome<T> { Sent(T), Failed(Failure), Unknown(UnknownReason) }
 
 | variant | meaning |
 |---|---|
-| `Transport(String)` | failure after the request may have been sent (timeout above all) |
+| `Transport(String)` | failure after the request may have been sent (timeout above all; Solapi: any HTTP 5xx on a send) |
 | `UnreadableAnswer(String)` | success response whose body could not be read |
 | `NoGroupId` | Solapi answered but gave no group id to look up (Solapi only) |
 
