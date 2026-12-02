@@ -80,7 +80,10 @@ mod solapi {
     use super::{client, one_shot_server, recording_server, recording_server_with};
 
     async fn send(answer: Option<&'static str>, timeout: Duration) -> Outcome<String> {
-        let url = one_shot_server(answer);
+        send_with(one_shot_server(answer), timeout).await
+    }
+
+    async fn send_with(url: String, timeout: Duration) -> Outcome<String> {
         let config = SolapiConfig::new("key", "secret", "0200000000", "PF");
         let api = Solapi::with_client(config, client(timeout)).with_base_url(url);
         let talks = [Alimtalk::new("01000000000", "TPL", [("회원명", "테스트")])];
@@ -130,6 +133,31 @@ mod solapi {
             send(Some(answer), LONG).await,
             Outcome::Unknown(UnknownReason::NoGroupId)
         );
+    }
+
+    #[tokio::test]
+    async fn send_5xx_is_unknown_and_4xx_is_failed() {
+        for status in [
+            "500 Internal Server Error",
+            "502 Bad Gateway",
+            "503 Service Unavailable",
+        ] {
+            let (url, _request) = recording_server_with(status, Some("oops"));
+            let outcome = send_with(url, LONG).await;
+            assert!(
+                matches!(outcome, Outcome::Unknown(UnknownReason::Transport(_))),
+                "{status}: {outcome:?}"
+            );
+        }
+        for status in ["400 Bad Request", "401 Unauthorized"] {
+            let body = r#"{"errorCode":"InvalidApiKey","errorMessage":"bad key"}"#;
+            let (url, _request) = recording_server_with(status, Some(body));
+            let outcome = send_with(url, LONG).await;
+            assert!(
+                matches!(outcome, Outcome::Failed(_)),
+                "{status}: {outcome:?}"
+            );
+        }
     }
 
     #[tokio::test]

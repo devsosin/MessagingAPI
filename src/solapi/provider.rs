@@ -3,7 +3,7 @@ use serde::de::DeserializeOwned;
 
 use crate::{
     http,
-    types::{Failure, Outcome},
+    types::{Failure, Outcome, UnknownReason},
 };
 
 use super::{
@@ -29,7 +29,12 @@ impl Solapi {
             Ok(res) => res,
             Err(err) => return http::send_error(&err),
         };
-        if !res.status().is_success() {
+        let status = res.status();
+        // A 5xx may come after the provider accepted the request, so a retry could send twice.
+        if status.is_server_error() {
+            return Outcome::Unknown(UnknownReason::Transport(format!("HTTP {status}")));
+        }
+        if !status.is_success() {
             return Outcome::Failed(failure(res).await);
         }
         match http::send_answer::<SendManyResponse>(res).await {
