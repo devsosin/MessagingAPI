@@ -15,7 +15,6 @@ pub mod solapi;
 
 pub mod errors;
 
-#[cfg(any(feature = "aligo", feature = "solapi", feature = "email"))]
 pub mod types;
 
 #[cfg(any(feature = "aligo", feature = "solapi", feature = "email"))]
