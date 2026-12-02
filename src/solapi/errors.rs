@@ -35,6 +35,10 @@ pub enum Error {
         /// Solapi's own error code and message.
         message: String,
     },
+    /// A webhook request was rejected (feature `solapi-webhook`).
+    #[cfg(feature = "solapi-webhook")]
+    #[error(transparent)]
+    Webhook(#[from] super::webhook::WebhookError),
 }
 
 impl Error {
@@ -45,6 +49,13 @@ impl Error {
             Self::InvalidInput { .. } => ErrorKind::InvalidInput,
             Self::Transport(_) => ErrorKind::Upstream,
             Self::Refused { kind, .. } => *kind,
+            #[cfg(feature = "solapi-webhook")]
+            Self::Webhook(e) => match e {
+                super::webhook::WebhookError::TooLarge
+                | super::webhook::WebhookError::UnsupportedEvent
+                | super::webhook::WebhookError::InvalidBody => ErrorKind::InvalidInput,
+                _ => ErrorKind::AuthFailed,
+            },
         }
     }
 

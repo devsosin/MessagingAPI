@@ -10,6 +10,8 @@ serde = { version = "1.0.219", features = ["derive"], optional = true }
 time = { version = "0.3", features = ["formatting", "macros"], optional = true }
 uuid = { version = "1", features = ["v4"], optional = true }
 hmac = { version = "0.13", optional = true }
+sha1 = { version = "0.11", optional = true }
+serde_json = { version = "1.0.143", optional = true }
 sha2 = { version = "0.11", optional = true }
 
 lettre = { version = "0.11.23", default-features = false, features = [
@@ -32,6 +34,7 @@ tokio = { version = "1.47.1", features = ["macros", "rt-multi-thread"] }
 email = ["dep:lettre"]
 aligo = ["dep:reqwest", "dep:serde", "reqwest/form", "reqwest/multipart"]
 solapi = ["dep:reqwest", "dep:serde", "dep:time", "dep:uuid", "dep:hmac", "dep:sha2"]
+solapi-webhook = ["solapi", "dep:sha1", "dep:serde_json", "time/parsing"]
 
 # Harness lint set.
 [lints.rust]
