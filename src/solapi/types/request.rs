@@ -11,6 +11,7 @@ pub struct Alimtalk {
     to: String,
     template_id: String,
     variables: BTreeMap<String, String>,
+    custom_fields: BTreeMap<String, String>,
 }
 
 impl Alimtalk {
@@ -31,7 +32,21 @@ impl Alimtalk {
                 .into_iter()
                 .map(|(k, v)| (template_variable(k.into()), v.into()))
                 .collect(),
+            custom_fields: BTreeMap::new(),
         }
+    }
+
+    /// Adds `customFields` that Solapi returns in the delivery report (e.g. an order id), so a webhook can be matched without a lookup.
+    pub fn with_custom_fields<K, V>(mut self, fields: impl IntoIterator<Item = (K, V)>) -> Self
+    where
+        K: Into<String>,
+        V: Into<String>,
+    {
+        self.custom_fields = fields
+            .into_iter()
+            .map(|(k, v)| (k.into(), v.into()))
+            .collect();
+        self
     }
 }
 
@@ -65,6 +80,7 @@ impl<'a> SendManyBody<'a> {
                         template_id: m.template_id.as_str(),
                         variables: &m.variables,
                     },
+                    custom_fields: &m.custom_fields,
                 })
                 .collect(),
         }
@@ -77,6 +93,8 @@ struct WireMessage<'a> {
     to: &'a str,
     from: &'a str,
     kakao_options: KakaoOptions<'a>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    custom_fields: &'a BTreeMap<String, String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -101,6 +119,8 @@ mod tests {
             [("회원명", "홍길동"), ("#{코드}", "A-1")],
         )];
         let body = serde_json::to_value(SendManyBody::new(&talks, "0200000000", "PF")).unwrap();
+        // No custom fields: the key is left out.
+        assert!(body["messages"][0].get("customFields").is_none());
         assert_eq!(
             body,
             json!({
@@ -115,6 +135,18 @@ mod tests {
                     }
                 }]
             })
+        );
+    }
+
+    #[test]
+    fn custom_fields_are_sent_when_set() {
+        let talks =
+            [Alimtalk::new("01000000000", "TPL", [("a", "b")])
+                .with_custom_fields([("order", "42")])];
+        let body = serde_json::to_value(SendManyBody::new(&talks, "0200000000", "PF")).unwrap();
+        assert_eq!(
+            body["messages"][0]["customFields"],
+            json!({ "order": "42" })
         );
     }
 }

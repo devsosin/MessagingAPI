@@ -31,6 +31,8 @@ jobs:
         run: cargo clippy --workspace --all-targets --features solapi -- -D warnings
       - name: Clippy (email)
         run: cargo clippy --workspace --all-targets --features email -- -D warnings
+      - name: Clippy (solapi-webhook)
+        run: cargo clippy --workspace --all-targets --features solapi-webhook -- -D warnings
       - name: Clippy (all features)
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
 

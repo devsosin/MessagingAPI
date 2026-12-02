@@ -9,6 +9,9 @@ pub mod errors;
 mod provider;
 /// Request/response types: [`types::Alimtalk`], [`types::Delivery`], [`types::Template`], …
 pub mod types;
+#[cfg(feature = "solapi-webhook")]
+/// Webhook receiving (feature `solapi-webhook`).
+pub mod webhook;
 
 use reqwest::Client;
 
