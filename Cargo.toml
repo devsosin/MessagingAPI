@@ -32,3 +32,18 @@ tokio = { version = "1.47.1", features = ["macros", "rt-multi-thread"] }
 email = ["dep:lettre"]
 aligo = ["dep:reqwest", "dep:serde", "reqwest/form", "reqwest/multipart"]
 solapi = ["dep:reqwest", "dep:serde", "dep:time", "dep:uuid", "dep:hmac", "dep:sha2"]
+
+# Harness lint set. missing_docs, missing_errors_doc and missing_panics_doc stay off until the
+# doc-comment PR (#9 PR-B) fills the 112 missing docs.
+[lints.rust]
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[lints.clippy]
+unwrap_used = "warn"
+dbg_macro = "warn"
+todo = "warn"
+undocumented_unsafe_blocks = "warn"
+wildcard_imports = "warn"
+needless_for_each = "warn"
+fn_params_excessive_bools = "warn"
+too_many_lines = "warn"

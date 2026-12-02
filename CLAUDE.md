@@ -27,14 +27,16 @@ One branch: `master`. Work on `<type>/<id>-<summary>`, open a PR to `master`, me
 
 ## Checks
 
-Run all of these locally before opening a PR (`verify` in `.claude/github-issue.yml` is the test line):
+Run all of these locally before opening a PR (`verify` in `.claude/github-issue.yml` lists them; `cargo test --all-features` is the test line):
 
 | Command | Notes |
 |---|---|
 | `cargo fmt --check` | |
-| `cargo clippy --workspace --all-targets --all-features -- -D warnings` | without features `tests/outcome.rs` fails to build (needs `reqwest`) — known, tracked in #10 |
+| `cargo clippy --workspace --all-targets -- -D warnings` | also run with `--features aligo`, `--features solapi`, `--features email` and `--all-features` (CI runs all five) |
 | `cargo test --all-features` | = `verify`; live tests show as ignored |
-| `node /opt/harness/plugins/harness/skills/code-order/scripts/rust.mjs src tests` | item order; 11 of 22 files are out of order today, sorted in #10 PR-3 |
+| `node /opt/harness/plugins/harness/skills/code-order/scripts/rust.mjs src tests` | item order; if it fails run it with `--write`, then `cargo fmt` |
+
+CI (`.github/workflows/rust.yml`, PRs to `master`) runs the same commands. `missing_docs`-family lints stay off in `Cargo.toml` until the doc-comment PR (#9 PR-B).
 
 ## Tests
 

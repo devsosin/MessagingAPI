@@ -1,0 +1,52 @@
+name: rust
+
+# Library with a single branch: checked on every PR into master.
+on:
+  pull_request:
+    branches: [master]
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Format
+        run: cargo fmt --all --check
+
+      - name: Clippy (no features)
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Clippy (aligo)
+        run: cargo clippy --workspace --all-targets --features aligo -- -D warnings
+      - name: Clippy (solapi)
+        run: cargo clippy --workspace --all-targets --features solapi -- -D warnings
+      - name: Clippy (email)
+        run: cargo clippy --workspace --all-targets --features email -- -D warnings
+      - name: Clippy (all features)
+        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+
+      # Live tests are #[ignore]d.
+      - name: Test
+        run: cargo test --all-features
+
+      # Pin `ref` to a harness tag or commit for reproducible runs.
+      - name: Fetch harness scripts
+        uses: actions/checkout@v4
+        with:
+          repository: devsosin/harness
+          ref: main
+          path: .harness
+          sparse-checkout: |
+            plugins/harness/skills/code-order/scripts
+
+      - name: Item order
+        run: node .harness/plugins/harness/skills/code-order/scripts/rust.mjs src tests
