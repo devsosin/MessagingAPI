@@ -6,7 +6,7 @@ Rust library (crate `messaging`, edition 2024) that sends messages through Korea
 
 ## Public API
 
-- Entry points: `messaging::{solapi::Solapi, aligo::AligoAPI, email::EmailSender}`, each built from its `config::*Config` (`new` / `from_env`). Shared result types are in `messaging::types`.
+- Entry points: `messaging::{Solapi, AligoAPI, EmailSender}` (also at `messaging::solapi::Solapi` etc.), each built from its `config::*Config` (`new` / `from_env`). Shared result types are in `messaging::types`.
 - Contract: never auto-retry an `Unknown` outcome — the request may have gone through (double send). Keep it.
 - A breaking change bumps the version (pre-1.0: minor), gets a `v<x.y.z>` tag and lists what each consumer must update.
 

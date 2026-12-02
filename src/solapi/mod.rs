@@ -1,5 +1,7 @@
 pub mod client;
 pub mod config;
+pub mod constants;
+mod errors;
 mod provider;
 pub mod types;
 
@@ -7,8 +9,7 @@ use reqwest::Client;
 
 use crate::{ClientResult, http};
 use config::SolapiConfig;
-
-const BASE_URL: &str = "https://api.solapi.com";
+use constants::BASE_URL;
 
 pub struct Solapi {
     config: SolapiConfig,

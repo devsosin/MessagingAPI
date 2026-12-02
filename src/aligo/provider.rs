@@ -2,19 +2,16 @@ use reqwest::{RequestBuilder, multipart};
 
 use super::{
     AligoAPI,
-    types::{AligoResponse, Remain, SendReceipt},
+    types::{AligoResponse, SendReceipt},
 };
-use crate::{
-    ClientResult, http,
-    types::{Failure, Outcome},
-};
+use crate::{ClientResult, http, types::Outcome};
 
 impl AligoAPI {
-    fn post(&self, uri: &str) -> RequestBuilder {
+    pub(super) fn post(&self, uri: &str) -> RequestBuilder {
         self.client.post(format!("{}/{uri}", self.base_url))
     }
 
-    fn fields(&self, fields: Vec<(String, String)>) -> Vec<(String, String)> {
+    pub(super) fn fields(&self, fields: Vec<(String, String)>) -> Vec<(String, String)> {
         let mut all = self.config.auth_fields();
         all.extend(fields);
         all
@@ -45,18 +42,6 @@ impl AligoAPI {
             .fold(multipart::Form::new(), |form, (k, v)| form.text(k, v))
             .part("image", image);
         Ok(send(self.post(uri).multipart(form)).await)
-    }
-
-    /// `remain/` — no side effect.
-    pub(super) async fn fetch_remain(&self) -> Result<Remain, Failure> {
-        let res = self
-            .post("remain/")
-            .form(&self.fields(Vec::new()))
-            .send()
-            .await
-            .map_err(http::read_error)?;
-        let body: AligoResponse = res.json().await.map_err(http::read_error)?;
-        body.into_remain()
     }
 }
 

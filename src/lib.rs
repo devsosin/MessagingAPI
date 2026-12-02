@@ -26,4 +26,11 @@ mod http;
 
 use crate::errors::ClientError;
 
+#[cfg(feature = "aligo")]
+pub use aligo::AligoAPI;
+#[cfg(feature = "email")]
+pub use email::EmailSender;
+#[cfg(feature = "solapi")]
+pub use solapi::Solapi;
+
 pub type ClientResult<T> = Result<T, ClientError>;

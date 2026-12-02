@@ -1,5 +1,6 @@
 pub mod client;
 pub mod config;
+pub mod constants;
 mod provider;
 pub mod types;
 
@@ -7,8 +8,7 @@ use reqwest::Client;
 
 use crate::{ClientResult, http};
 use config::AligoConfig;
-
-const BASE_URL: &str = "https://apis.aligo.in";
+use constants::BASE_URL;
 
 pub struct AligoAPI {
     config: AligoConfig,

@@ -1,18 +1,14 @@
 pub mod client;
 pub mod config;
+pub mod constants;
 mod provider;
 pub mod types;
-
-use std::time::Duration;
 
 use lettre::{AsyncSmtpTransport, Tokio1Executor, message::Mailbox, transport::smtp::PoolConfig};
 
 use crate::ClientResult;
 use config::EmailConfig;
-
-const POOL_SIZE: u32 = 5;
-const POOL_IDLE: Duration = Duration::from_secs(60);
-const TIMEOUT: Duration = Duration::from_secs(20);
+use constants::{POOL_IDLE, POOL_SIZE, TIMEOUT};
 
 pub struct EmailSender {
     sender: Mailbox,

@@ -3,7 +3,8 @@ use serde::de::DeserializeOwned;
 
 use super::{
     Solapi,
-    types::{ErrorResponse, SendManyBody, SendManyResponse, SendReceipt},
+    errors::ErrorResponse,
+    types::{SendManyBody, SendManyResponse, SendReceipt},
 };
 use crate::{
     http,
