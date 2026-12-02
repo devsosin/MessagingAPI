@@ -6,10 +6,15 @@ use serde::{Deserialize, Deserializer};
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum TemplateStatus {
+    /// Waiting for review.
     Pending,
+    /// Under review by Kakao.
     Inspecting,
+    /// Approved: can be sent.
     Approved,
+    /// Rejected by Kakao.
     Rejected,
+    /// Any other value, as Solapi wrote it.
     Other(String),
 }
 
@@ -65,30 +70,37 @@ impl TemplateButton {
         self.button_type.as_deref()
     }
 
+    /// Button label.
     pub fn name(&self) -> Option<&str> {
         self.button_name.as_deref()
     }
 
+    /// Link opened on mobile web.
     pub fn link_mobile(&self) -> Option<&str> {
         self.link_mo.as_deref()
     }
 
+    /// Link opened on PC web.
     pub fn link_pc(&self) -> Option<&str> {
         self.link_pc.as_deref()
     }
 
+    /// Link opened by the Android app.
     pub fn link_android(&self) -> Option<&str> {
         self.link_and.as_deref()
     }
 
+    /// Link opened by the iOS app.
     pub fn link_ios(&self) -> Option<&str> {
         self.link_ios.as_deref()
     }
 
+    /// Extra text a chat-type button sends.
     pub fn chat_extra(&self) -> Option<&str> {
         self.chat_extra.as_deref()
     }
 
+    /// Whether the link opens outside KakaoTalk, when Solapi says.
     pub fn opens_outside_kakao(&self) -> Option<bool> {
         self.target_out
     }
@@ -136,6 +148,7 @@ pub struct Template {
 }
 
 impl Template {
+    /// Solapi template id; pass it to [`Alimtalk::new`](super::Alimtalk::new).
     pub fn template_id(&self) -> &str {
         &self.template_id
     }
@@ -145,14 +158,17 @@ impl Template {
         self.code.as_deref()
     }
 
+    /// Template name.
     pub fn name(&self) -> &str {
         &self.name
     }
 
+    /// Approval state.
     pub fn status(&self) -> &TemplateStatus {
         &self.status
     }
 
+    /// Whether the template is approved and can be sent.
     pub fn is_approved(&self) -> bool {
         self.status == TemplateStatus::Approved
     }
@@ -188,6 +204,7 @@ impl Template {
         found
     }
 
+    /// Buttons attached to the template.
     pub fn buttons(&self) -> &[TemplateButton] {
         &self.buttons
     }
@@ -197,26 +214,32 @@ impl Template {
         self.channel_id.as_deref()
     }
 
+    /// Kakao category code.
     pub fn category_code(&self) -> Option<&str> {
         self.category_code.as_deref()
     }
 
+    /// Message type of the template, e.g. basic or emphasized.
     pub fn message_type(&self) -> Option<&str> {
         self.message_type.as_deref()
     }
 
+    /// Whether the template is hidden.
     pub fn is_hidden(&self) -> bool {
         self.is_hidden
     }
 
+    /// Whether the template is deleted.
     pub fn is_deleted(&self) -> bool {
         self.is_deleted
     }
 
+    /// Creation time as Solapi wrote it.
     pub fn date_created(&self) -> Option<&str> {
         self.date_created.as_deref()
     }
 
+    /// Last update time as Solapi wrote it.
     pub fn date_updated(&self) -> Option<&str> {
         self.date_updated.as_deref()
     }
@@ -238,6 +261,7 @@ pub struct SendableTemplateQuery {
 }
 
 impl SendableTemplateQuery {
+    /// An empty query: no filter.
     pub fn new() -> Self {
         Self::default()
     }
@@ -248,16 +272,19 @@ impl SendableTemplateQuery {
         self
     }
 
+    /// Filters by Solapi template id.
     pub fn template_id(mut self, value: impl Into<String>) -> Self {
         self.template_id = Some(value.into());
         self
     }
 
+    /// Filters by Kakao sender key.
     pub fn sender_key(mut self, value: impl Into<String>) -> Self {
         self.sender_key = Some(value.into());
         self
     }
 
+    /// Filters by Kakao template code.
     pub fn template_code(mut self, value: impl Into<String>) -> Self {
         self.template_code = Some(value.into());
         self

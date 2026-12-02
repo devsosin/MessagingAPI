@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use serde::Serialize;
 
+/// Most messages one [`send_alimtalks`](crate::solapi::Solapi::send_alimtalks) call accepts.
 pub const MAX_MESSAGES: usize = 10_000;
 
 /// One Kakao alimtalk. Variables are template names (`회원명`) or already wrapped (`#{회원명}`).
@@ -13,6 +14,7 @@ pub struct Alimtalk {
 }
 
 impl Alimtalk {
+    /// Builds an alimtalk for `to` from template `template_id`; `variables` are `(name, value)` pairs (`회원명` and `#{회원명}` both work).
     pub fn new<K, V>(
         to: impl Into<String>,
         template_id: impl Into<String>,

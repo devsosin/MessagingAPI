@@ -16,10 +16,12 @@ pub struct SendReceipt {
 }
 
 impl SendReceipt {
+    /// Solapi group id; keep it to look the group up with [`group_messages`](crate::solapi::Solapi::group_messages).
     pub fn group_id(&self) -> &str {
         &self.group_id
     }
 
+    /// Number of messages registered in the group.
     pub fn registered(&self) -> i64 {
         self.registered
     }
@@ -100,10 +102,12 @@ pub struct Balance {
 }
 
 impl Balance {
+    /// Account balance (money).
     pub fn balance(&self) -> f64 {
         self.balance
     }
 
+    /// Account points.
     pub fn point(&self) -> f64 {
         self.point
     }

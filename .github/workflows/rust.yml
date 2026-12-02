@@ -37,6 +37,10 @@ jobs:
       # Live tests are #[ignore]d.
       - name: Test
         run: cargo test --all-features
+      - name: Doc
+        run: cargo doc --all-features --no-deps
+        env:
+          RUSTDOCFLAGS: -D warnings
 
       # Pin `ref` to a harness tag or commit for reproducible runs.
       - name: Fetch harness scripts

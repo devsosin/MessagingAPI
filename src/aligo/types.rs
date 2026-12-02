@@ -32,6 +32,7 @@ pub struct TextMessage {
 }
 
 impl TextMessage {
+    /// Pairs a receiver number with the text body.
     pub fn new(receiver: impl Into<String>, body: impl Into<String>) -> Self {
         Self {
             receiver: receiver.into(),
@@ -49,14 +50,17 @@ pub struct SendReceipt {
 }
 
 impl SendReceipt {
+    /// Aligo message id, when the answer carried one.
     pub fn msg_id(&self) -> Option<&str> {
         self.msg_id.as_deref()
     }
 
+    /// Messages Aligo accepted.
     pub fn success_count(&self) -> i64 {
         self.success_count
     }
 
+    /// Messages Aligo refused.
     pub fn error_count(&self) -> i64 {
         self.error_count
     }
@@ -71,14 +75,17 @@ pub struct Remain {
 }
 
 impl Remain {
+    /// Remaining SMS count.
     pub fn sms(&self) -> i64 {
         self.sms
     }
 
+    /// Remaining LMS count.
     pub fn lms(&self) -> i64 {
         self.lms
     }
 
+    /// Remaining MMS count.
     pub fn mms(&self) -> i64 {
         self.mms
     }

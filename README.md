@@ -14,7 +14,7 @@ messaging = { path = "../MessagingAPI", features = ["aligo", "solapi", "email"] 
 
 TLS 는 rustls 를 쓴다(reqwest, lettre).
 
-전체 공개 API(시그니처, 오류·결과 타입, 버전 규칙)는 [docs/API.md](docs/API.md) 에 있다. 아래는 요약과 예제다.
+항목별 설명(시그니처, 오류 조건, 제한)은 rustdoc 에 있다: `cargo doc --all-features --open`. 아래는 사용법과 예제다.
 
 ## 결과와 오류
 
@@ -25,6 +25,19 @@ TLS 는 rustls 를 쓴다(reqwest, lettre).
     - `Transport(detail)`: 연결 뒤 전송 오류(타임아웃 등)
     - `UnreadableAnswer(detail)`: 성공 응답인데 본문을 읽지 못함(JSON 오류)
     - `NoGroupId`: Solapi 응답에 조회할 group id 가 없음
+- 사업자 오류(`solapi::Error`, `aligo::Error`, `email::Error`)의 variant(모두 `#[non_exhaustive]`):
+
+| variant | 언제 | 사업자 |
+|---|---|---|
+| `Config(&'static str)` | 필수 환경변수 없음/빈 값(변수명) | 모두 |
+| `InvalidInput { field, reason }` | 발송 전 입력 거부: 빈 배치, 한도 초과, 모르는 `EMAIL_SERVER`, 주소 형식 오류 | 모두 |
+| `Transport(reqwest::Error)` | HTTP 클라이언트 생성 실패, 발송에서 연결이 안 열림(일시적), 조회의 전송 실패 | solapi, aligo |
+| `Refused { kind, code, message }` | 사업자가 거절(Solapi `code: Option<DeliveryCode>`, Aligo `code: i64`) | solapi, aligo |
+| `Smtp(..)` | 서버 4xx/5xx 응답, TLS·설정 실패(4xx 만 일시적) | email |
+| `Message(..)` | 메일 본문을 만들지 못함 | email |
+
+- 한도: Solapi `MAX_MESSAGES` 10,000건, Aligo `MAX_MASS_MESSAGES` 500건. 넘기면 `Err(InvalidInput)`.
+- `with_client` 는 `reqwest::Client` 를 노출한다: 이 크레이트의 `reqwest` 메이저(0.13)와 맞아야 한다.
 - 조회(`remain`, `balance`, `group_messages` 등)도 같은 `Result<T>`.
 - 기본 HTTP 클라이언트는 타임아웃 20초(연결 5초). `with_client(config, client)` 로 직접 넘기거나 `with_base_url(url)` 로 다른 주소(목 서버)를 쓸 수 있다.
 
@@ -134,6 +147,10 @@ ALIGO_USER_ID=
 ALIGO_SENDER_NUMBER=
 ALIGO_TEST=Y|N   # 선택
 ```
+
+## 버전
+
+Semver, 0.x 에서는 breaking 변경이 **minor** 를 올린다(`feat!:` 커밋, `chore: release X.Y.Z` 커밋). minor 를 고정(`0.5`)하고 릴리스 커밋을 읽고 올린다. `#[non_exhaustive]` 가 아닌 공개 enum(`Outcome`)에 variant 를 더하거나 시그니처를 바꾸거나 항목을 지우면 breaking 이다. 현재 버전은 `Cargo.toml`. 0.5.0 이 오류를 `messaging::Result`/`Error` 로 통합(아래 마이그레이션), 0.4.0 템플릿 조회, 0.3.0 `Outcome::Unknown`, 0.2.0 현재 API 시작.
 
 ## Tests
 

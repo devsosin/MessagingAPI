@@ -13,6 +13,7 @@ pub struct AligoConfig {
 }
 
 impl AligoConfig {
+    /// Builds a config from explicit values. `sender` must be a number registered with Aligo; test mode is off.
     pub fn new(
         user_id: impl Into<String>,
         api_key: impl Into<String>,
@@ -33,6 +34,10 @@ impl AligoConfig {
     }
 
     /// `ALIGO_USER_ID`, `ALIGO_API_KEY`, `ALIGO_SENDER_NUMBER`, optional `ALIGO_TEST` (`Y` = test mode).
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Config`] when a required variable is missing or empty (the error carries its name).
     pub fn from_env() -> Result<Self> {
         let config = Self::new(
             env::required("ALIGO_USER_ID").map_err(Error::Config)?,
@@ -43,6 +48,11 @@ impl AligoConfig {
         Ok(config.test_mode(test_mode))
     }
 
+    /// Builds the [`AligoAPI`] client; same as [`AligoAPI::new`].
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Transport`] when the HTTP client cannot be built.
     pub fn to_sender(self) -> Result<AligoAPI> {
         AligoAPI::new(self)
     }

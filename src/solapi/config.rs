@@ -46,6 +46,11 @@ impl SolapiConfig {
         ))
     }
 
+    /// Builds the [`Solapi`] client; same as [`Solapi::new`].
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Transport`] when the HTTP client cannot be built.
     pub fn to_sender(self) -> Result<Solapi> {
         Solapi::new(self)
     }
