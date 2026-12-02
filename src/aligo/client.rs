@@ -1,11 +1,10 @@
-use crate::{
-    ClientResult,
-    types::{Failure, Outcome},
-};
-
 use super::{
     AligoAPI,
     types::{Remain, SendReceipt, TextMessage, TextType, image_fields, mass_fields},
+};
+use crate::{
+    ClientResult,
+    types::{Failure, Outcome},
 };
 
 impl AligoAPI {

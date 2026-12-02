@@ -43,40 +43,6 @@ impl TextMessage {
     }
 }
 
-/// `send_mass/` fields after the account fields: `cnt`, `msg_type`, `rec_N` / `msg_N`.
-pub(super) fn mass_fields(
-    messages: &[TextMessage],
-    text_type: TextType,
-) -> ClientResult<Vec<(String, String)>> {
-    if messages.is_empty() {
-        return Err(ClientError::InvalidData("no messages to send"));
-    }
-    if messages.len() > MAX_MASS_MESSAGES {
-        return Err(ClientError::InvalidData(
-            "send_mass takes at most 500 messages",
-        ));
-    }
-    let mut fields = vec![
-        ("cnt".to_owned(), messages.len().to_string()),
-        ("msg_type".to_owned(), text_type.as_str().to_owned()),
-    ];
-    for (i, message) in messages.iter().enumerate() {
-        let n = i + 1;
-        fields.push((format!("rec_{n}"), message.receiver.clone()));
-        fields.push((format!("msg_{n}"), message.body.clone()));
-    }
-    Ok(fields)
-}
-
-/// `send/` fields for one image message (the image itself is a multipart part).
-pub(super) fn image_fields(receiver: &str, message: &str) -> Vec<(String, String)> {
-    vec![
-        ("receiver".to_owned(), receiver.to_owned()),
-        ("msg".to_owned(), message.to_owned()),
-        ("msg_type".to_owned(), "MMS".to_owned()),
-    ]
-}
-
 /// What Aligo accepted.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SendReceipt {
@@ -177,6 +143,40 @@ impl AligoResponse {
 enum NumberOrText {
     Number(i64),
     Text(String),
+}
+
+/// `send_mass/` fields after the account fields: `cnt`, `msg_type`, `rec_N` / `msg_N`.
+pub(super) fn mass_fields(
+    messages: &[TextMessage],
+    text_type: TextType,
+) -> ClientResult<Vec<(String, String)>> {
+    if messages.is_empty() {
+        return Err(ClientError::InvalidData("no messages to send"));
+    }
+    if messages.len() > MAX_MASS_MESSAGES {
+        return Err(ClientError::InvalidData(
+            "send_mass takes at most 500 messages",
+        ));
+    }
+    let mut fields = vec![
+        ("cnt".to_owned(), messages.len().to_string()),
+        ("msg_type".to_owned(), text_type.as_str().to_owned()),
+    ];
+    for (i, message) in messages.iter().enumerate() {
+        let n = i + 1;
+        fields.push((format!("rec_{n}"), message.receiver.clone()));
+        fields.push((format!("msg_{n}"), message.body.clone()));
+    }
+    Ok(fields)
+}
+
+/// `send/` fields for one image message (the image itself is a multipart part).
+pub(super) fn image_fields(receiver: &str, message: &str) -> Vec<(String, String)> {
+    vec![
+        ("receiver".to_owned(), receiver.to_owned()),
+        ("msg".to_owned(), message.to_owned()),
+        ("msg_type".to_owned(), "MMS".to_owned()),
+    ]
 }
 
 fn number<'de, D: Deserializer<'de>>(deserializer: D) -> Result<i64, D::Error> {

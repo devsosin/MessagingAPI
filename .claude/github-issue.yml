@@ -29,5 +29,8 @@ labels:
 
 verify:
   - cargo test --all-features
+  - cargo fmt --check
+  - cargo clippy --workspace --all-targets --all-features -- -D warnings
+  - node /opt/harness/plugins/harness/skills/code-order/scripts/rust.mjs src tests
 
 decided: 2026-11-06

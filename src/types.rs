@@ -49,6 +49,21 @@ impl FailureKind {
     }
 }
 
+/// True when `word` (lowercase ASCII) is not glued to other ASCII letters ("tip", "recipient" don't count).
+fn has_word(lowercase: &str, word: &str) -> bool {
+    lowercase.match_indices(word).any(|(i, _)| {
+        let before = lowercase[..i].chars().next_back();
+        let after = lowercase[i + word.len()..].chars().next();
+        !before.is_some_and(|c| c.is_ascii_alphabetic())
+            && !after.is_some_and(|c| c.is_ascii_alphabetic())
+    })
+}
+
+/// The message names an IP address problem ("IP", not "recipient").
+pub(crate) fn mentions_ip(message: &str) -> bool {
+    has_word(&message.to_lowercase(), "ip")
+}
+
 /// A refusal or a failed call, with the provider's own message for diagnostics.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Failure {
@@ -116,21 +131,6 @@ impl fmt::Display for UnknownReason {
             UnknownReason::NoGroupId => f.write_str("answer without a group id"),
         }
     }
-}
-
-/// True when `word` (lowercase ASCII) is not glued to other ASCII letters ("tip", "recipient" don't count).
-fn has_word(lowercase: &str, word: &str) -> bool {
-    lowercase.match_indices(word).any(|(i, _)| {
-        let before = lowercase[..i].chars().next_back();
-        let after = lowercase[i + word.len()..].chars().next();
-        !before.is_some_and(|c| c.is_ascii_alphabetic())
-            && !after.is_some_and(|c| c.is_ascii_alphabetic())
-    })
-}
-
-/// The message names an IP address problem ("IP", not "recipient").
-pub(crate) fn mentions_ip(message: &str) -> bool {
-    has_word(&message.to_lowercase(), "ip")
 }
 
 #[cfg(test)]

@@ -1,8 +1,7 @@
 use lettre::{AsyncTransport, Message, message::Mailbox};
 
-use crate::{ClientResult, errors::ClientError};
-
 use super::{EmailSender, types::Email};
+use crate::{ClientResult, errors::ClientError};
 
 impl EmailSender {
     pub(super) fn build(&self, email: &Email) -> ClientResult<Message> {

@@ -8,7 +8,6 @@ use std::time::Duration;
 use lettre::{AsyncSmtpTransport, Tokio1Executor, message::Mailbox, transport::smtp::PoolConfig};
 
 use crate::ClientResult;
-
 use config::EmailConfig;
 
 const POOL_SIZE: u32 = 5;

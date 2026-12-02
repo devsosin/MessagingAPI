@@ -1,5 +1,7 @@
 //! Send outcomes against a local server that answers like (or unlike) the provider. No network.
 
+#![cfg(any(feature = "aligo", feature = "solapi"))]
+
 use std::{
     io::{Read, Write},
     net::TcpListener,

@@ -1,14 +1,13 @@
 use reqwest::{RequestBuilder, Response, header::AUTHORIZATION};
 use serde::de::DeserializeOwned;
 
-use crate::{
-    http,
-    types::{Failure, Outcome, UnknownReason},
-};
-
 use super::{
     Solapi,
     types::{ErrorResponse, SendManyBody, SendManyResponse, SendReceipt},
+};
+use crate::{
+    http,
+    types::{Failure, Outcome, UnknownReason},
 };
 
 impl Solapi {

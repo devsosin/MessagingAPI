@@ -1,6 +1,5 @@
-use crate::ClientResult;
-
 use super::{EmailSender, types::Email};
+use crate::ClientResult;
 
 impl EmailSender {
     /// Sends one email. An invalid address is an error before connecting; SMTP refusals and

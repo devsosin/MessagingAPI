@@ -145,20 +145,6 @@ impl MessageStatus {
     }
 }
 
-/// A status code may come as a string (`"4000"`) or a number.
-fn code_text<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
-    #[derive(Deserialize)]
-    #[serde(untagged)]
-    enum Code {
-        Text(String),
-        Number(i64),
-    }
-    Ok(match Code::deserialize(deserializer)? {
-        Code::Text(s) => s,
-        Code::Number(n) => n.to_string(),
-    })
-}
-
 /// Solapi status codes by class. The fine-grained codes are not consistent enough to rely on (the
 /// official example pairs `3040` with "등록되지 않은 발신번호" while the code table says 전송시간 초과),
 /// so decisions use the class only and keep the code and message for display.
@@ -295,27 +281,6 @@ pub(super) struct SendManyResponse {
     failed_message_list: Vec<MessageStatus>,
 }
 
-#[derive(Debug, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct GroupInfo {
-    // Solapi sends both with the same value. An alias would reject the pair as a duplicate field.
-    #[serde(default)]
-    group_id: Option<String>,
-    #[serde(default, rename = "_id")]
-    id: Option<String>,
-    #[serde(default)]
-    count: Count,
-}
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Count {
-    #[serde(default)]
-    registered_failed: i64,
-    #[serde(default)]
-    registered_success: i64,
-}
-
 impl SendManyResponse {
     /// Every message refused at registration → nothing was sent and no result will follow.
     pub(super) fn into_outcome(self) -> Outcome<SendReceipt> {
@@ -338,6 +303,27 @@ impl SendManyResponse {
             None => Outcome::Unknown(UnknownReason::NoGroupId),
         }
     }
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GroupInfo {
+    // Solapi sends both with the same value. An alias would reject the pair as a duplicate field.
+    #[serde(default)]
+    group_id: Option<String>,
+    #[serde(default, rename = "_id")]
+    id: Option<String>,
+    #[serde(default)]
+    count: Count,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Count {
+    #[serde(default)]
+    registered_failed: i64,
+    #[serde(default)]
+    registered_success: i64,
 }
 
 /// Error body: `{ "errorCode": "…", "errorMessage": "…" }`.
@@ -682,6 +668,20 @@ fn percent_encode(value: &str) -> String {
         }
     }
     out
+}
+
+/// A status code may come as a string (`"4000"`) or a number.
+fn code_text<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Code {
+        Text(String),
+        Number(i64),
+    }
+    Ok(match Code::deserialize(deserializer)? {
+        Code::Text(s) => s,
+        Code::Number(n) => n.to_string(),
+    })
 }
 
 #[cfg(test)]

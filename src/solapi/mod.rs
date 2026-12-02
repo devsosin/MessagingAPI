@@ -6,7 +6,6 @@ pub mod types;
 use reqwest::Client;
 
 use crate::{ClientResult, http};
-
 use config::SolapiConfig;
 
 const BASE_URL: &str = "https://api.solapi.com";
