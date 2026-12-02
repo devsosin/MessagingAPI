@@ -1,7 +1,7 @@
 use serde::{Deserialize, Deserializer};
 
 use super::Error;
-use crate::{errors::ErrorKind, types::Outcome};
+use crate::{errors::ErrorKind, http::NumberOrText, types::Outcome};
 
 pub use super::constants::MAX_MASS_MESSAGES;
 
@@ -137,13 +137,6 @@ impl AligoResponse {
     }
 }
 
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum NumberOrText {
-    Number(i64),
-    Text(String),
-}
-
 /// `send_mass/` fields after the account fields: `cnt`, `msg_type`, `rec_N` / `msg_N`.
 pub(super) fn mass_fields(
     messages: &[TextMessage],
@@ -198,11 +191,9 @@ fn optional_number<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<
 }
 
 fn optional_text<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<String>, D::Error> {
-    Ok(match Option::<NumberOrText>::deserialize(deserializer)? {
-        Some(NumberOrText::Number(n)) => Some(n.to_string()),
-        Some(NumberOrText::Text(s)) => Some(s).filter(|s| !s.is_empty()),
-        None => None,
-    })
+    Ok(Option::<NumberOrText>::deserialize(deserializer)?
+        .map(NumberOrText::into_text)
+        .filter(|s| !s.is_empty()))
 }
 
 #[cfg(test)]

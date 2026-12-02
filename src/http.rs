@@ -3,12 +3,30 @@
 use std::{error::Error, time::Duration};
 
 use reqwest::{Client, Response};
-use serde::de::DeserializeOwned;
+use serde::{Deserialize, de::DeserializeOwned};
 
 use crate::types::{Outcome, UnknownReason};
 
 const TIMEOUT: Duration = Duration::from_secs(20);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// A field the providers send as a JSON number or as a string.
+#[derive(Deserialize)]
+#[serde(untagged)]
+pub(crate) enum NumberOrText {
+    Number(i64),
+    Text(String),
+}
+
+impl NumberOrText {
+    /// The value as text; a number is printed.
+    pub(crate) fn into_text(self) -> String {
+        match self {
+            Self::Number(n) => n.to_string(),
+            Self::Text(s) => s,
+        }
+    }
+}
 
 /// The client used when the caller does not pass its own: every call is bounded by a timeout.
 pub(crate) fn default_client() -> Result<Client, reqwest::Error> {
