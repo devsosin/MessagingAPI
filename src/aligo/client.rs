@@ -1,9 +1,9 @@
 use super::{
     AligoAPI,
-    types::{Remain, SendReceipt, TextMessage, TextType, image_fields, mass_fields},
+    types::{AligoResponse, Remain, SendReceipt, TextMessage, TextType, image_fields, mass_fields},
 };
 use crate::{
-    ClientResult,
+    ClientResult, http,
     types::{Failure, Outcome},
 };
 
@@ -32,6 +32,13 @@ impl AligoAPI {
 
     /// Remaining sendable counts (`remain/`). No side effect, so it also serves as a connection test.
     pub async fn remain(&self) -> Result<Remain, Failure> {
-        self.fetch_remain().await
+        let res = self
+            .post("remain/")
+            .form(&self.fields(Vec::new()))
+            .send()
+            .await
+            .map_err(http::read_error)?;
+        let body: AligoResponse = res.json().await.map_err(http::read_error)?;
+        body.into_remain()
     }
 }

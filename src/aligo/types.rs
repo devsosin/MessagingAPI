@@ -6,8 +6,7 @@ use crate::{
     types::{Failure, Outcome},
 };
 
-/// Most messages one `send_mass` request takes.
-pub const MAX_MASS_MESSAGES: usize = 500;
+pub use super::constants::MAX_MASS_MESSAGES;
 
 /// Text message type for `send_mass`. Image messages (MMS) go through `send_image`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
