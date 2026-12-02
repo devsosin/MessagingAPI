@@ -5,29 +5,27 @@ use std::{error::Error, time::Duration};
 use reqwest::{Client, Response};
 use serde::de::DeserializeOwned;
 
-use crate::{
-    ClientResult,
-    types::{Failure, Outcome, UnknownReason},
-};
+use crate::types::{Outcome, UnknownReason};
 
 const TIMEOUT: Duration = Duration::from_secs(20);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// The client used when the caller does not pass its own: every call is bounded by a timeout.
-pub(crate) fn default_client() -> ClientResult<Client> {
-    Ok(Client::builder()
+pub(crate) fn default_client() -> Result<Client, reqwest::Error> {
+    Client::builder()
         .timeout(TIMEOUT)
         .connect_timeout(CONNECT_TIMEOUT)
-        .build()?)
+        .build()
 }
 
-/// A send whose request failed in transport. A connection that never opened sent nothing; any other
-/// error (a timeout above all) may have reached the provider, so the outcome is unknown.
-pub(crate) fn send_error<T>(err: &reqwest::Error) -> Outcome<T> {
+/// A send whose request failed in transport. A connection that never opened sent nothing, so it is
+/// the error; any other error (a timeout above all) may have reached the provider, so the outcome
+/// is unknown.
+pub(crate) fn send_error<T>(err: reqwest::Error) -> Result<Outcome<T>, reqwest::Error> {
     if err.is_connect() {
-        Outcome::Failed(Failure::upstream(err.to_string()))
+        Err(err)
     } else {
-        Outcome::Unknown(UnknownReason::Transport(describe(err)))
+        Ok(Outcome::Unknown(UnknownReason::Transport(describe(&err))))
     }
 }
 
@@ -50,9 +48,4 @@ fn describe(err: &reqwest::Error) -> String {
         source = cause.source();
     }
     text
-}
-
-/// A read-only call that failed in transport.
-pub(crate) fn read_error(err: reqwest::Error) -> Failure {
-    Failure::upstream(err.to_string())
 }

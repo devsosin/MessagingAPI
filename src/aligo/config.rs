@@ -1,4 +1,8 @@
-use crate::{ClientResult, aligo::AligoAPI, env};
+use crate::{
+    Result,
+    aligo::{AligoAPI, Error},
+    env,
+};
 
 /// Aligo account values. The API key is never logged or shown by `Debug`.
 pub struct AligoConfig {
@@ -29,17 +33,17 @@ impl AligoConfig {
     }
 
     /// `ALIGO_USER_ID`, `ALIGO_API_KEY`, `ALIGO_SENDER_NUMBER`, optional `ALIGO_TEST` (`Y` = test mode).
-    pub fn from_env() -> ClientResult<Self> {
+    pub fn from_env() -> Result<Self> {
         let config = Self::new(
-            env::required("ALIGO_USER_ID")?,
-            env::required("ALIGO_API_KEY")?,
-            env::required("ALIGO_SENDER_NUMBER")?,
+            env::required("ALIGO_USER_ID").map_err(Error::Config)?,
+            env::required("ALIGO_API_KEY").map_err(Error::Config)?,
+            env::required("ALIGO_SENDER_NUMBER").map_err(Error::Config)?,
         );
         let test_mode = env::optional("ALIGO_TEST").is_some_and(|v| v.eq_ignore_ascii_case("y"));
         Ok(config.test_mode(test_mode))
     }
 
-    pub fn to_sender(self) -> ClientResult<AligoAPI> {
+    pub fn to_sender(self) -> Result<AligoAPI> {
         AligoAPI::new(self)
     }
 

@@ -3,7 +3,10 @@ use sha2::Sha256;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339, macros::offset};
 use uuid::Uuid;
 
-use crate::{ClientResult, env, solapi::Solapi};
+use crate::{
+    Result, env,
+    solapi::{Error, Solapi},
+};
 
 /// Solapi account values. The key and secret are never logged or shown by `Debug`.
 pub struct SolapiConfig {
@@ -30,16 +33,20 @@ impl SolapiConfig {
     }
 
     /// `SOLAPI_API_KEY`, `SOLAPI_API_SECRET`, `SOLAPI_SENDER_NUMBER`, `SOLAPI_PF_ID`.
-    pub fn from_env() -> ClientResult<Self> {
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Config`] names the first variable that is missing or empty.
+    pub fn from_env() -> Result<Self> {
         Ok(Self::new(
-            env::required("SOLAPI_API_KEY")?,
-            env::required("SOLAPI_API_SECRET")?,
-            env::required("SOLAPI_SENDER_NUMBER")?,
-            env::required("SOLAPI_PF_ID")?,
+            env::required("SOLAPI_API_KEY").map_err(Error::Config)?,
+            env::required("SOLAPI_API_SECRET").map_err(Error::Config)?,
+            env::required("SOLAPI_SENDER_NUMBER").map_err(Error::Config)?,
+            env::required("SOLAPI_PF_ID").map_err(Error::Config)?,
         ))
     }
 
-    pub fn to_sender(self) -> ClientResult<Solapi> {
+    pub fn to_sender(self) -> Result<Solapi> {
         Solapi::new(self)
     }
 

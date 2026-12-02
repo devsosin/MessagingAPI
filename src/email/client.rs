@@ -1,12 +1,18 @@
 use super::{EmailSender, types::Email};
-use crate::ClientResult;
+use crate::{Result, types::Outcome};
 
 impl EmailSender {
-    /// Sends one email. An invalid address is an error before connecting; SMTP refusals and
-    /// connection problems come back as [`ClientError::Smtp`](crate::errors::ClientError::Smtp).
-    pub async fn send_email(&self, email: &Email) -> ClientResult<()> {
+    /// Sends one email. `Sent` means the SMTP server took it. A failure that may come after the
+    /// message was handed over (a timeout above all) is `Unknown`; never retry it automatically, or
+    /// the receiver may get the mail twice.
+    ///
+    /// # Errors
+    ///
+    /// [`super::Error::InvalidInput`] for an invalid address (before connecting), [`super::Error::Smtp`] when the
+    /// server answered with a refusal or TLS failed.
+    pub async fn send_email(&self, email: &Email) -> Result<Outcome<()>> {
         let message = self.build(email)?;
-        self.deliver(message).await
+        Ok(self.deliver(message).await?)
     }
 }
 

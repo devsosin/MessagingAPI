@@ -2,10 +2,12 @@ use std::str::FromStr;
 
 use lettre::{message::Mailbox, transport::smtp::authentication::Credentials};
 
-use crate::{ClientResult, email::EmailSender, env, errors::ClientError};
+use super::Error;
+use crate::{Result, email::EmailSender, env};
 
 /// SMTP servers the crate knows how to reach (STARTTLS on port 587).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum EmailServer {
     Naver,
     Gmail,
@@ -21,14 +23,17 @@ impl EmailServer {
 }
 
 impl FromStr for EmailServer {
-    type Err = ClientError;
+    type Err = Error;
 
     /// `naver` or `gmail`, any case.
-    fn from_str(value: &str) -> Result<Self, Self::Err> {
+    fn from_str(value: &str) -> std::result::Result<Self, Self::Err> {
         match value.trim().to_lowercase().as_str() {
             "naver" => Ok(Self::Naver),
             "gmail" => Ok(Self::Gmail),
-            _ => Err(ClientError::InvalidData("unknown email server")),
+            _ => Err(Error::InvalidInput {
+                field: "server",
+                reason: "unknown email server",
+            }),
         }
     }
 }
@@ -57,16 +62,18 @@ impl EmailConfig {
     }
 
     /// `EMAIL_SERVER` (`naver` / `gmail`), `EMAIL_USERNAME`, `EMAIL_SENDER_NAME`, `EMAIL_PASSWORD`.
-    pub fn from_env() -> ClientResult<Self> {
+    pub fn from_env() -> Result<Self> {
         Ok(Self::new(
-            env::required("EMAIL_SERVER")?.parse()?,
-            env::required("EMAIL_USERNAME")?,
-            env::required("EMAIL_SENDER_NAME")?,
-            env::required("EMAIL_PASSWORD")?,
+            env::required("EMAIL_SERVER")
+                .map_err(Error::Config)?
+                .parse()?,
+            env::required("EMAIL_USERNAME").map_err(Error::Config)?,
+            env::required("EMAIL_SENDER_NAME").map_err(Error::Config)?,
+            env::required("EMAIL_PASSWORD").map_err(Error::Config)?,
         ))
     }
 
-    pub fn to_sender(self) -> ClientResult<EmailSender> {
+    pub fn to_sender(self) -> Result<EmailSender> {
         EmailSender::new(self)
     }
 
@@ -79,11 +86,11 @@ impl EmailConfig {
     }
 
     /// `"Sender Name" <username>`.
-    pub(super) fn sender(&self) -> ClientResult<Mailbox> {
-        let address = self
-            .username
-            .parse()
-            .map_err(|_| ClientError::InvalidData("EMAIL_USERNAME is not an email address"))?;
+    pub(super) fn sender(&self) -> std::result::Result<Mailbox, Error> {
+        let address = self.username.parse().map_err(|_| Error::InvalidInput {
+            field: "EMAIL_USERNAME",
+            reason: "not an email address",
+        })?;
         Ok(Mailbox::new(Some(self.sender_name.clone()), address))
     }
 }

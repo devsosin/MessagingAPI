@@ -15,7 +15,7 @@ pub mod solapi;
 
 pub mod errors;
 
-#[cfg(any(feature = "aligo", feature = "solapi"))]
+#[cfg(any(feature = "aligo", feature = "solapi", feature = "email"))]
 pub mod types;
 
 #[cfg(any(feature = "aligo", feature = "solapi", feature = "email"))]
@@ -24,13 +24,14 @@ mod env;
 #[cfg(any(feature = "aligo", feature = "solapi"))]
 mod http;
 
-use crate::errors::ClientError;
-
 #[cfg(feature = "aligo")]
 pub use aligo::AligoAPI;
 #[cfg(feature = "email")]
 pub use email::EmailSender;
+pub use errors::{Error, ErrorKind};
 #[cfg(feature = "solapi")]
 pub use solapi::Solapi;
 
-pub type ClientResult<T> = Result<T, ClientError>;
+/// Result of every provider call: `Err` is a failure that is known (refused or never sent); a send whose
+/// outcome is unknown comes back as `Ok(`[`types::Outcome::Unknown`]`)`.
+pub type Result<T> = std::result::Result<T, Error>;

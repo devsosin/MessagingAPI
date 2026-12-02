@@ -1,15 +1,13 @@
 use serde::{Deserialize, Deserializer};
 
-use crate::{
-    ClientResult,
-    errors::ClientError,
-    types::{Failure, Outcome},
-};
+use super::Error;
+use crate::{errors::ErrorKind, types::Outcome};
 
 pub use super::constants::MAX_MASS_MESSAGES;
 
 /// Text message type for `send_mass`. Image messages (MMS) go through `send_image`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum TextType {
     /// Short text (90 bytes).
     Sms,
@@ -108,26 +106,28 @@ pub(super) struct AligoResponse {
 }
 
 impl AligoResponse {
-    fn check(&self) -> Result<(), Failure> {
+    fn check(&self) -> Result<(), Error> {
         if self.result_code == 1 {
             Ok(())
         } else {
-            Err(Failure::from_message(&self.message))
+            Err(Error::Refused {
+                kind: ErrorKind::from_message(&self.message),
+                code: self.result_code,
+                message: self.message.clone(),
+            })
         }
     }
 
-    pub(super) fn into_send_outcome(self) -> Outcome<SendReceipt> {
-        match self.check() {
-            Ok(()) => Outcome::Sent(SendReceipt {
-                msg_id: self.msg_id,
-                success_count: self.success_cnt.unwrap_or(0),
-                error_count: self.error_cnt.unwrap_or(0),
-            }),
-            Err(failure) => Outcome::Failed(failure),
-        }
+    pub(super) fn into_send_outcome(self) -> Result<Outcome<SendReceipt>, Error> {
+        self.check()?;
+        Ok(Outcome::Sent(SendReceipt {
+            msg_id: self.msg_id,
+            success_count: self.success_cnt.unwrap_or(0),
+            error_count: self.error_cnt.unwrap_or(0),
+        }))
     }
 
-    pub(super) fn into_remain(self) -> Result<Remain, Failure> {
+    pub(super) fn into_remain(self) -> Result<Remain, Error> {
         self.check()?;
         Ok(Remain {
             sms: self.sms_cnt.unwrap_or(0),
@@ -148,14 +148,18 @@ enum NumberOrText {
 pub(super) fn mass_fields(
     messages: &[TextMessage],
     text_type: TextType,
-) -> ClientResult<Vec<(String, String)>> {
+) -> Result<Vec<(String, String)>, Error> {
     if messages.is_empty() {
-        return Err(ClientError::InvalidData("no messages to send"));
+        return Err(Error::InvalidInput {
+            field: "messages",
+            reason: "nothing to send",
+        });
     }
     if messages.len() > MAX_MASS_MESSAGES {
-        return Err(ClientError::InvalidData(
-            "send_mass takes at most 500 messages",
-        ));
+        return Err(Error::InvalidInput {
+            field: "messages",
+            reason: "send_mass takes at most 500 messages",
+        });
     }
     let mut fields = vec![
         ("cnt".to_owned(), messages.len().to_string()),
@@ -204,7 +208,6 @@ fn optional_text<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<St
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::types::FailureKind;
     use serde_json::json;
 
     fn response(value: serde_json::Value) -> AligoResponse {
@@ -216,24 +219,28 @@ mod tests {
         let sent = response(json!({
             "result_code": "1", "message": "success", "msg_id": 9, "success_cnt": 2, "error_cnt": 0
         }));
-        let Outcome::Sent(receipt) = sent.into_send_outcome() else {
+        let Ok(Outcome::Sent(receipt)) = sent.into_send_outcome() else {
             panic!("expected sent")
         };
         assert_eq!(receipt.msg_id(), Some("9"));
         assert_eq!(receipt.success_count(), 2);
 
         let refused = response(json!({ "result_code": -101, "message": "인증오류입니다." }));
-        let Outcome::Failed(failure) = refused.into_send_outcome() else {
-            panic!("expected failed")
+        let Err(Error::Refused {
+            kind,
+            code,
+            message,
+        }) = refused.into_send_outcome()
+        else {
+            panic!("expected refused")
         };
-        assert_eq!(failure.kind(), FailureKind::AuthFailed);
-        assert_eq!(failure.detail(), "인증오류입니다.");
+        assert_eq!(kind, ErrorKind::AuthFailed);
+        assert_eq!(code, -101);
+        assert_eq!(message, "인증오류입니다.");
 
         // Any code other than 1 is a refusal, not only -101.
         let other = response(json!({ "result_code": -201, "message": "잔액부족" }));
-        assert!(
-            matches!(other.into_send_outcome(), Outcome::Failed(f) if f.kind() == FailureKind::LowBalance)
-        );
+        assert!(matches!(other.into_send_outcome(), Err(e) if e.kind() == ErrorKind::LowBalance));
     }
 
     #[test]
