@@ -2,6 +2,7 @@ use lettre::message::header::ContentType;
 
 /// Body format of an email.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum BodyType {
     Text,
     Html,

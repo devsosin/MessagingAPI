@@ -2,7 +2,11 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Deserializer, Serialize};
 
-use crate::types::{Failure, Outcome, UnknownReason};
+use super::errors::{DeliveryCode, Error};
+use crate::{
+    errors::ErrorKind,
+    types::{Outcome, UnknownReason},
+};
 
 /// Most messages one `send-many` request takes.
 pub const MAX_MESSAGES: usize = 10_000;
@@ -140,6 +144,11 @@ impl MessageStatus {
             .to_owned()
     }
 
+    /// The status code as an enum; [`status_code`](Self::status_code) keeps the raw text.
+    pub fn code(&self) -> DeliveryCode {
+        DeliveryCode::from(self.status_code.as_str())
+    }
+
     pub fn class(&self) -> StatusClass {
         StatusClass::of(&self.status_code)
     }
@@ -149,6 +158,7 @@ impl MessageStatus {
 /// official example pairs `3040` with "등록되지 않은 발신번호" while the code table says 전송시간 초과),
 /// so decisions use the class only and keep the code and message for display.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum StatusClass {
     /// `2000` accepted, `3000` handed to the carrier and waiting for its report.
     InProgress,
@@ -170,6 +180,7 @@ impl StatusClass {
 
 /// Whether a group reached its receivers, counting Solapi's text fallback for a failed Kakao message.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum Delivery {
     /// Some message (the Kakao one, or its fallback text) is still in progress.
     InProgress,
@@ -283,24 +294,27 @@ pub(super) struct SendManyResponse {
 
 impl SendManyResponse {
     /// Every message refused at registration → nothing was sent and no result will follow.
-    pub(super) fn into_outcome(self) -> Outcome<SendReceipt> {
+    pub(super) fn into_outcome(self) -> Result<Outcome<SendReceipt>, Error> {
         let group = self.group_info.unwrap_or(self.group);
         if group.count.registered_success == 0 && group.count.registered_failed > 0 {
-            let detail = self
-                .failed_message_list
-                .first()
+            let first = self.failed_message_list.first();
+            let message = first
                 .map(MessageStatus::describe)
                 .unwrap_or_else(|| "every message was refused at registration".into());
-            return Outcome::Failed(Failure::from_message(&detail));
+            return Err(Error::Refused {
+                kind: ErrorKind::from_message(&message),
+                code: first.map(MessageStatus::code),
+                message,
+            });
         }
         match group.group_id.or(group.id) {
-            Some(group_id) => Outcome::Sent(SendReceipt {
+            Some(group_id) => Ok(Outcome::Sent(SendReceipt {
                 group_id,
                 registered: group.count.registered_success,
                 refused: self.failed_message_list,
-            }),
+            })),
             // Accepted, but nothing to look the result up with.
-            None => Outcome::Unknown(UnknownReason::NoGroupId),
+            None => Ok(Outcome::Unknown(UnknownReason::NoGroupId)),
         }
     }
 }
@@ -665,12 +679,14 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    use crate::types::FailureKind;
-
-    fn send_answer(value: serde_json::Value) -> Outcome<SendReceipt> {
+    fn answer(value: serde_json::Value) -> Result<Outcome<SendReceipt>, Error> {
         serde_json::from_value::<SendManyResponse>(value)
             .expect("send answer")
             .into_outcome()
+    }
+
+    fn send_answer(value: serde_json::Value) -> Outcome<SendReceipt> {
+        answer(value).expect("accepted")
     }
 
     #[test]
@@ -724,14 +740,20 @@ mod tests {
         );
 
         // Every message refused: failed now, nothing to wait for.
-        let Outcome::Failed(failure) = send_answer(json!({
+        let Err(Error::Refused {
+            kind,
+            code,
+            message,
+        }) = answer(json!({
             "groupInfo": { "groupId": "G3", "count": { "registeredFailed": 1, "registeredSuccess": 0 } },
             "failedMessageList": [{ "statusCode": "1030", "statusMessage": "잔액 부족" }]
-        })) else {
-            panic!("expected failed")
+        }))
+        else {
+            panic!("expected refused")
         };
-        assert_eq!(failure.kind(), FailureKind::LowBalance);
-        assert_eq!(failure.detail(), "1030 잔액 부족");
+        assert_eq!(kind, ErrorKind::LowBalance);
+        assert_eq!(code, Some(DeliveryCode::Unknown("1030".into())));
+        assert_eq!(message, "1030 잔액 부족");
     }
 
     #[test]
@@ -767,6 +789,18 @@ mod tests {
 
     fn text(code: &str, reason: &str) -> MessageStatus {
         status("LMS", code, reason, true)
+    }
+
+    #[test]
+    fn message_status_code_is_an_enum() {
+        assert_eq!(
+            talk("3107", "x").code(),
+            DeliveryCode::KakaoNotUserWithin72h
+        );
+        assert_eq!(talk("3107", "x").status_code(), "3107");
+        let numeric: MessageStatus =
+            serde_json::from_value(json!({ "statusCode": 4000 })).expect("numeric code");
+        assert_eq!(numeric.code(), DeliveryCode::Received);
     }
 
     #[test]

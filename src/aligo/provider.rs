@@ -1,10 +1,10 @@
 use reqwest::{RequestBuilder, multipart};
 
 use super::{
-    AligoAPI,
+    AligoAPI, Error,
     types::{AligoResponse, SendReceipt},
 };
-use crate::{ClientResult, http, types::Outcome};
+use crate::{http, types::Outcome};
 
 impl AligoAPI {
     pub(super) fn post(&self, uri: &str) -> RequestBuilder {
@@ -22,7 +22,7 @@ impl AligoAPI {
         &self,
         uri: &str,
         fields: Vec<(String, String)>,
-    ) -> Outcome<SendReceipt> {
+    ) -> Result<Outcome<SendReceipt>, Error> {
         send(self.post(uri).form(&self.fields(fields))).await
     }
 
@@ -32,27 +32,28 @@ impl AligoAPI {
         uri: &str,
         fields: Vec<(String, String)>,
         jpeg: Vec<u8>,
-    ) -> ClientResult<Outcome<SendReceipt>> {
+    ) -> Result<Outcome<SendReceipt>, Error> {
         let image = multipart::Part::bytes(jpeg)
             .file_name("image.jpg")
-            .mime_str("image/jpeg")?;
+            .mime_str("image/jpeg")
+            .map_err(Error::Transport)?;
         let form = self
             .fields(fields)
             .into_iter()
             .fold(multipart::Form::new(), |form, (k, v)| form.text(k, v))
             .part("image", image);
-        Ok(send(self.post(uri).multipart(form)).await)
+        send(self.post(uri).multipart(form)).await
     }
 }
 
-async fn send(request: RequestBuilder) -> Outcome<SendReceipt> {
+async fn send(request: RequestBuilder) -> Result<Outcome<SendReceipt>, Error> {
     match request.send().await {
         // Aligo answers refusals with HTTP 200 and a negative `result_code`. An answer that cannot be
         // read says nothing about whether the message went out.
         Ok(res) => match http::send_answer::<AligoResponse>(res).await {
             Ok(body) => body.into_send_outcome(),
-            Err(reason) => Outcome::Unknown(reason),
+            Err(reason) => Ok(Outcome::Unknown(reason)),
         },
-        Err(err) => http::send_error(&err),
+        Err(err) => http::send_error(err).map_err(Error::Transport),
     }
 }

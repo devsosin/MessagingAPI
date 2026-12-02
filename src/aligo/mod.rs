@@ -1,14 +1,17 @@
 pub mod client;
 pub mod config;
 pub mod constants;
+pub mod errors;
 mod provider;
 pub mod types;
 
 use reqwest::Client;
 
-use crate::{ClientResult, http};
+use crate::{Result, http};
 use config::AligoConfig;
 use constants::BASE_URL;
+
+pub use errors::Error;
 
 pub struct AligoAPI {
     config: AligoConfig,
@@ -18,8 +21,11 @@ pub struct AligoAPI {
 
 impl AligoAPI {
     /// Uses the crate's default HTTP client (with timeouts).
-    pub fn new(config: AligoConfig) -> ClientResult<Self> {
-        Ok(Self::with_client(config, http::default_client()?))
+    pub fn new(config: AligoConfig) -> Result<Self> {
+        Ok(Self::with_client(
+            config,
+            http::default_client().map_err(Error::Transport)?,
+        ))
     }
 
     pub fn with_client(config: AligoConfig, client: Client) -> Self {

@@ -1,15 +1,17 @@
 pub mod client;
 pub mod config;
 pub mod constants;
-mod errors;
+pub mod errors;
 mod provider;
 pub mod types;
 
 use reqwest::Client;
 
-use crate::{ClientResult, http};
+use crate::{Result, http};
 use config::SolapiConfig;
 use constants::BASE_URL;
+
+pub use errors::Error;
 
 pub struct Solapi {
     config: SolapiConfig,
@@ -19,8 +21,11 @@ pub struct Solapi {
 
 impl Solapi {
     /// Uses the crate's default HTTP client (with timeouts).
-    pub fn new(config: SolapiConfig) -> ClientResult<Self> {
-        Ok(Self::with_client(config, http::default_client()?))
+    pub fn new(config: SolapiConfig) -> Result<Self> {
+        Ok(Self::with_client(
+            config,
+            http::default_client().map_err(Error::Transport)?,
+        ))
     }
 
     pub fn with_client(config: SolapiConfig, client: Client) -> Self {

@@ -71,29 +71,31 @@ mod solapi {
     use std::time::Duration;
 
     use messaging::{
+        ErrorKind,
         solapi::{
-            Solapi,
+            Error, Solapi,
             config::SolapiConfig,
             types::{Alimtalk, SendableTemplateQuery, TemplateStatus},
         },
-        types::{FailureKind, Outcome, UnknownReason},
+        types::{Outcome, UnknownReason},
     };
 
     use super::{client, one_shot_server, recording_server, recording_server_with};
 
     async fn send(answer: Option<&'static str>, timeout: Duration) -> Outcome<String> {
-        send_with(one_shot_server(answer), timeout).await
+        send_with(one_shot_server(answer), timeout)
+            .await
+            .expect("send")
     }
 
-    async fn send_with(url: String, timeout: Duration) -> Outcome<String> {
+    async fn send_with(url: String, timeout: Duration) -> messaging::Result<Outcome<String>> {
         let config = SolapiConfig::new("key", "secret", "0200000000", "PF");
         let api = Solapi::with_client(config, client(timeout)).with_base_url(url);
         let talks = [Alimtalk::new("01000000000", "TPL", [("회원명", "테스트")])];
-        match api.send_alimtalks(&talks).await.expect("send") {
+        Ok(match api.send_alimtalks(&talks).await? {
             Outcome::Sent(receipt) => Outcome::Sent(receipt.group_id().to_owned()),
-            Outcome::Failed(failure) => Outcome::Failed(failure),
             Outcome::Unknown(reason) => Outcome::Unknown(reason),
-        }
+        })
     }
 
     const LONG: Duration = Duration::from_secs(5);
@@ -138,14 +140,14 @@ mod solapi {
     }
 
     #[tokio::test]
-    async fn send_5xx_is_unknown_and_4xx_is_failed() {
+    async fn send_5xx_is_unknown_and_4xx_is_refused() {
         for status in [
             "500 Internal Server Error",
             "502 Bad Gateway",
             "503 Service Unavailable",
         ] {
             let (url, _request) = recording_server_with(status, Some("oops"));
-            let outcome = send_with(url, LONG).await;
+            let outcome = send_with(url, LONG).await.expect("a 5xx is not an error");
             assert!(
                 matches!(outcome, Outcome::Unknown(UnknownReason::Transport(_))),
                 "{status}: {outcome:?}"
@@ -154,12 +156,62 @@ mod solapi {
         for status in ["400 Bad Request", "401 Unauthorized"] {
             let body = r#"{"errorCode":"InvalidApiKey","errorMessage":"bad key"}"#;
             let (url, _request) = recording_server_with(status, Some(body));
-            let outcome = send_with(url, LONG).await;
+            let result = send_with(url, LONG).await;
             assert!(
-                matches!(outcome, Outcome::Failed(_)),
-                "{status}: {outcome:?}"
+                matches!(
+                    &result,
+                    Err(messaging::Error::Solapi(Error::Refused { .. }))
+                ),
+                "{status}: {result:?}"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn connection_that_never_opens_is_a_transient_error() {
+        let url = {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+            format!("http://{}", listener.local_addr().expect("addr"))
+        };
+        let err = send_with(url, LONG).await.expect_err("nothing was sent");
+        assert!(matches!(
+            &err,
+            messaging::Error::Solapi(Error::Transport(_))
+        ));
+        assert_eq!(err.kind(), ErrorKind::Upstream);
+        assert!(err.is_transient());
+    }
+
+    #[tokio::test]
+    async fn refusals_lift_with_question_mark_and_hide_secrets() {
+        async fn run(url: String) -> messaging::Result<()> {
+            let config = SolapiConfig::new("key", "s3cr3t-value", "0200000000", "PF");
+            let api = Solapi::with_client(config, client(LONG)).with_base_url(url);
+            api.balance().await?;
+            Ok(())
+        }
+        let body = r#"{"errorCode":"NotEnoughBalance","errorMessage":"잔액이 부족합니다"}"#;
+        let (url, _request) = recording_server_with("400 Bad Request", Some(body));
+        let err = run(url).await.expect_err("refused");
+        assert_eq!(err.kind(), ErrorKind::LowBalance);
+        assert!(!err.is_transient());
+        assert!(!err.to_string().contains("s3cr3t-value"));
+        assert!(err.to_string().contains("잔액"));
+    }
+
+    #[tokio::test]
+    async fn empty_batch_is_invalid_input() {
+        let config = SolapiConfig::new("key", "secret", "0200000000", "PF");
+        let api = Solapi::with_client(config, client(LONG));
+        let err = api.send_alimtalks(&[]).await.expect_err("invalid");
+        assert!(matches!(
+            err,
+            messaging::Error::Solapi(Error::InvalidInput {
+                field: "messages",
+                ..
+            })
+        ));
+        assert_eq!(err.kind(), ErrorKind::InvalidInput);
     }
 
     #[tokio::test]
@@ -286,18 +338,19 @@ mod solapi {
     }
 
     #[tokio::test]
-    async fn http_errors_become_failures() {
+    async fn http_errors_become_refusals() {
         let body = r#"{"errorCode":"InvalidApiKey","errorMessage":"bad key"}"#;
         let (url, _request) = recording_server_with("401 Unauthorized", Some(body));
-        let failure = template_api(url).template("A").await.expect_err("failure");
-        assert_eq!(failure.kind(), FailureKind::AuthFailed);
+        let error = template_api(url).template("A").await.expect_err("refused");
+        assert_eq!(error.kind(), ErrorKind::AuthFailed);
+        assert!(!error.is_transient());
 
         let (url, _request) = recording_server_with("500 Internal Server Error", Some("oops"));
-        let failure = template_api(url)
+        let error = template_api(url)
             .sendable_templates(&SendableTemplateQuery::new())
             .await
-            .expect_err("failure");
-        assert_ne!(failure.kind(), FailureKind::AuthFailed);
+            .expect_err("refused");
+        assert_ne!(error.kind(), ErrorKind::AuthFailed);
     }
 }
 
@@ -306,8 +359,9 @@ mod aligo {
     use std::time::Duration;
 
     use messaging::{
+        ErrorKind,
         aligo::{
-            AligoAPI,
+            AligoAPI, Error,
             config::AligoConfig,
             types::{TextMessage, TextType},
         },
@@ -315,6 +369,44 @@ mod aligo {
     };
 
     use super::{client, one_shot_server};
+
+    fn api(url: String) -> AligoAPI {
+        let config = AligoConfig::new("user", "key", "0200000000");
+        AligoAPI::with_client(config, client(Duration::from_secs(5))).with_base_url(url)
+    }
+
+    #[tokio::test]
+    async fn refusal_is_an_error_and_success_is_sent() {
+        let texts = [TextMessage::new("01000000000", "안녕하세요")];
+        let refused = r#"{"result_code":-101,"message":"인증오류입니다."}"#;
+        let err = api(one_shot_server(Some(refused)))
+            .send_mass(&texts, TextType::Sms)
+            .await
+            .expect_err("refused");
+        assert!(matches!(
+            &err,
+            messaging::Error::Aligo(Error::Refused { code: -101, .. })
+        ));
+        assert_eq!(err.kind(), ErrorKind::AuthFailed);
+
+        let ok =
+            r#"{"result_code":1,"message":"success","msg_id":7,"success_cnt":1,"error_cnt":0}"#;
+        let outcome = api(one_shot_server(Some(ok)))
+            .send_mass(&texts, TextType::Sms)
+            .await
+            .expect("send");
+        assert!(matches!(outcome, Outcome::Sent(r) if r.msg_id() == Some("7")));
+    }
+
+    #[tokio::test]
+    async fn too_many_texts_is_invalid_input() {
+        let texts = vec![TextMessage::new("01000000000", "a"); 501];
+        let err = api("http://127.0.0.1:1".into())
+            .send_mass(&texts, TextType::Sms)
+            .await
+            .expect_err("invalid");
+        assert_eq!(err.kind(), ErrorKind::InvalidInput);
+    }
 
     #[tokio::test]
     async fn unreadable_answer_is_unknown_with_the_parse_error() {

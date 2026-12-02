@@ -1,14 +1,17 @@
 pub mod client;
 pub mod config;
 pub mod constants;
+pub mod errors;
 mod provider;
 pub mod types;
 
 use lettre::{AsyncSmtpTransport, Tokio1Executor, message::Mailbox, transport::smtp::PoolConfig};
 
-use crate::ClientResult;
+use crate::Result;
 use config::EmailConfig;
 use constants::{POOL_IDLE, POOL_SIZE, TIMEOUT};
+
+pub use errors::Error;
 
 pub struct EmailSender {
     sender: Mailbox,
@@ -17,8 +20,9 @@ pub struct EmailSender {
 
 impl EmailSender {
     /// Prepares a pooled STARTTLS connection to the account's SMTP server; nothing is sent yet.
-    pub fn new(config: EmailConfig) -> ClientResult<Self> {
-        let mailer = AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(config.server().host())?
+    pub fn new(config: EmailConfig) -> Result<Self> {
+        let mailer = AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(config.server().host())
+            .map_err(Error::Smtp)?
             .credentials(config.credentials())
             .timeout(Some(TIMEOUT))
             .pool_config(

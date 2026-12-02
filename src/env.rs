@@ -1,10 +1,8 @@
 use std::env;
 
-use crate::{ClientResult, errors::ClientError};
-
-/// A required environment variable; missing or empty → [`ClientError::Configuration`].
-pub(crate) fn required(name: &'static str) -> ClientResult<String> {
-    optional(name).ok_or(ClientError::Configuration(name))
+/// A required environment variable; missing or empty → `Err(name)` for the provider's `Config` error.
+pub(crate) fn required(name: &'static str) -> Result<String, &'static str> {
+    optional(name).ok_or(name)
 }
 
 /// An optional environment variable; empty counts as missing.
