@@ -356,7 +356,7 @@ impl ErrorResponse {
             .trim()
             .to_owned();
         let kind = match status {
-            401 | 403 if detail.to_lowercase().contains("ip") => FailureKind::IpNotAllowed,
+            401 | 403 if crate::types::mentions_ip(&detail) => FailureKind::IpNotAllowed,
             401 | 403 => FailureKind::AuthFailed,
             _ => FailureKind::from_message(&detail),
         };
@@ -688,6 +688,23 @@ fn percent_encode(value: &str) -> String {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn forbidden_is_ip_only_for_the_ip_word() {
+        let failure = |msg: &str| {
+            ErrorResponse {
+                error_code: "X".into(),
+                error_message: msg.into(),
+            }
+            .into_failure(403)
+            .kind()
+        };
+        assert_eq!(
+            failure("invalid recipient description"),
+            FailureKind::AuthFailed
+        );
+        assert_eq!(failure("IP is not allowed"), FailureKind::IpNotAllowed);
+    }
 
     fn send_answer(value: serde_json::Value) -> Outcome<SendReceipt> {
         serde_json::from_value::<SendManyResponse>(value)
