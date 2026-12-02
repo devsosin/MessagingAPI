@@ -36,7 +36,7 @@ Run all of these locally before opening a PR (`verify` in `.claude/github-issue.
 | `cargo test --all-features` | = `verify`; live tests show as ignored |
 | `node /opt/harness/plugins/harness/skills/code-order/scripts/rust.mjs src tests` | item order; if it fails run it with `--write`, then `cargo fmt` |
 
-CI (`.github/workflows/rust.yml`, PRs to `master`) runs the same commands. `missing_docs`-family lints stay off in `Cargo.toml` until the doc-comment PR (#9 PR-B).
+CI (`.github/workflows/rust.yml`, PRs to `master`) runs the same commands. `missing_docs`, `clippy::missing_errors_doc` and `clippy::missing_panics_doc` are on (warn, so `-D warnings` fails CI): every public item needs a doc comment. `cargo doc --all-features --no-deps` is warning-free (CI runs it) (`RUSTDOCFLAGS="-D warnings"`); the reference for consumers is rustdoc plus `README.md`.
 
 ## Tests
 
@@ -54,7 +54,7 @@ CI (`.github/workflows/rust.yml`, PRs to `master`) runs the same commands. `miss
 
 ## Keep this file current
 
-A PR that changes structure, commands, public API rules, features or env var names fixes this file in the same PR (part of done). Check paths and commands with `node /opt/harness/plugins/harness/skills/workspace-claude-md/scripts/workspace-map.mjs --check CLAUDE.md`. A public API change also updates doc comments, the README examples and `docs/API.md` (until it is removed in #9 PR-B) and the version/migration note.
+A PR that changes structure, commands, public API rules, features or env var names fixes this file in the same PR (part of done). Check paths and commands with `node /opt/harness/plugins/harness/skills/workspace-claude-md/scripts/workspace-map.mjs --check CLAUDE.md`. A public API change also updates doc comments, the README examples and the version/migration note.
 
 ## Versioning and git
 

@@ -4,7 +4,9 @@ use lettre::message::header::ContentType;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum BodyType {
+    /// Plain text.
     Text,
+    /// HTML.
     Html,
 }
 
@@ -28,6 +30,7 @@ pub struct Email {
 }
 
 impl Email {
+    /// Creates an email for one receiver address; the address is validated when sending.
     pub fn new(
         receiver_email: impl Into<String>,
         subject: impl Into<String>,

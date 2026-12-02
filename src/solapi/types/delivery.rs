@@ -23,10 +23,12 @@ pub struct MessageStatus {
 }
 
 impl MessageStatus {
+    /// Solapi message id.
     pub fn message_id(&self) -> Option<&str> {
         self.message_id.as_deref()
     }
 
+    /// Receiver number.
     pub fn to(&self) -> Option<&str> {
         self.to.as_deref()
     }
@@ -36,10 +38,12 @@ impl MessageStatus {
         self.message_type.as_deref()
     }
 
+    /// Raw status code text, e.g. `"4000"`.
     pub fn status_code(&self) -> &str {
         &self.status_code
     }
 
+    /// Status text Solapi gave for the code.
     pub fn status_message(&self) -> &str {
         &self.status_message
     }
@@ -61,6 +65,7 @@ impl MessageStatus {
         DeliveryCode::from(self.status_code.as_str())
     }
 
+    /// The [`StatusClass`] of this message's status code.
     pub fn class(&self) -> StatusClass {
         StatusClass::of(&self.status_code)
     }
@@ -81,6 +86,7 @@ pub enum StatusClass {
 }
 
 impl StatusClass {
+    /// The class of a raw status code: `2000`/`3000` [`InProgress`](Self::InProgress), `4000` [`Received`](Self::Received), anything else [`Failed`](Self::Failed).
     pub fn of(code: &str) -> Self {
         match code {
             "2000" | "3000" => Self::InProgress,
@@ -100,15 +106,22 @@ pub enum Delivery {
     Delivered,
     /// A Kakao message failed and the fallback text was received.
     DeliveredByFallback {
+        /// The Kakao messages that failed.
         failed: Vec<MessageStatus>,
+        /// The fallback texts that were received.
         fallback: Vec<MessageStatus>,
     },
     /// A Kakao message failed and there is no fallback text, or not yet: Solapi may add it a moment
     /// after the failure, so the caller decides how long to wait before treating this as final.
-    FailedWithoutFallback { failed: Vec<MessageStatus> },
+    FailedWithoutFallback {
+        /// The Kakao messages that failed.
+        failed: Vec<MessageStatus>,
+    },
     /// A Kakao message failed and its fallback text failed too.
     Failed {
+        /// The Kakao messages that failed.
         failed: Vec<MessageStatus>,
+        /// The fallback texts that failed too.
         fallback_failed: Vec<MessageStatus>,
     },
 }

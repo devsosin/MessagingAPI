@@ -9,7 +9,9 @@ use crate::{Result, email::EmailSender, env};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum EmailServer {
+    /// `smtp.naver.com`.
     Naver,
+    /// `smtp.gmail.com`.
     Gmail,
 }
 
@@ -47,6 +49,7 @@ pub struct EmailConfig {
 }
 
 impl EmailConfig {
+    /// Builds a config from explicit values. `username` must be an email address; it is also the From address (checked by [`EmailSender::new`]).
     pub fn new(
         server: EmailServer,
         username: impl Into<String>,
@@ -62,6 +65,10 @@ impl EmailConfig {
     }
 
     /// `EMAIL_SERVER` (`naver` / `gmail`), `EMAIL_USERNAME`, `EMAIL_SENDER_NAME`, `EMAIL_PASSWORD`.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Config`] when a variable is missing or empty, [`Error::InvalidInput`] when `EMAIL_SERVER` is unknown.
     pub fn from_env() -> Result<Self> {
         Ok(Self::new(
             env::required("EMAIL_SERVER")
@@ -73,6 +80,11 @@ impl EmailConfig {
         ))
     }
 
+    /// Builds the [`EmailSender`]; same as [`EmailSender::new`].
+    ///
+    /// # Errors
+    ///
+    /// See [`EmailSender::new`].
     pub fn to_sender(self) -> Result<EmailSender> {
         EmailSender::new(self)
     }
