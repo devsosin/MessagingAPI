@@ -17,10 +17,9 @@ impl FailureKind {
     /// Classifies a provider error message (Korean or English).
     pub(crate) fn from_message(message: &str) -> Self {
         let m = message.to_lowercase();
-        if m.contains("ip") {
-            Self::IpNotAllowed
-        } else if m.contains("인증")
-            || m.contains("key")
+        // Specific causes first; `ip` is the weakest signal, so it goes last.
+        if m.contains("인증")
+            || has_word(&m, "key")
             || m.contains("signature")
             || m.contains("unauthorized")
         {
@@ -37,6 +36,8 @@ impl FailureKind {
             || m.contains("invalid to")
         {
             Self::InvalidNumber
+        } else if mentions_ip(message) {
+            Self::IpNotAllowed
         } else {
             Self::Upstream
         }
@@ -117,9 +118,52 @@ impl fmt::Display for UnknownReason {
     }
 }
 
+/// True when `word` (lowercase ASCII) is not glued to other ASCII letters ("tip", "recipient" don't count).
+fn has_word(lowercase: &str, word: &str) -> bool {
+    lowercase.match_indices(word).any(|(i, _)| {
+        let before = lowercase[..i].chars().next_back();
+        let after = lowercase[i + word.len()..].chars().next();
+        !before.is_some_and(|c| c.is_ascii_alphabetic())
+            && !after.is_some_and(|c| c.is_ascii_alphabetic())
+    })
+}
+
+/// The message names an IP address problem ("IP", not "recipient").
+pub(crate) fn mentions_ip(message: &str) -> bool {
+    has_word(&message.to_lowercase(), "ip")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn substrings_inside_words_are_not_classified() {
+        for m in [
+            "Invalid recipient",
+            "description required",
+            "tip",
+            "keyword monkey",
+        ] {
+            assert_eq!(FailureKind::from_message(m), FailureKind::Upstream, "{m}");
+        }
+        assert_eq!(
+            FailureKind::from_message("IP not allowed"),
+            FailureKind::IpNotAllowed
+        );
+        assert_eq!(
+            FailureKind::from_message("invalid api key"),
+            FailureKind::AuthFailed
+        );
+    }
+
+    #[test]
+    fn specific_causes_win_over_ip() {
+        assert_eq!(
+            FailureKind::from_message("IP 확인 후 잔액이 부족합니다"),
+            FailureKind::LowBalance
+        );
+    }
 
     #[test]
     fn provider_messages_map_to_failure_kinds() {
