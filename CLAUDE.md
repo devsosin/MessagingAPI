@@ -1,66 +1,62 @@
 # MessagingAPI — `messaging` crate
 
-Rust library (crate `messaging`, edition 2024) that sends messages through Korean providers. Each provider sits behind a Cargo feature, so consumers enable only what they need. GitHub: `devsosin/MessagingAPI`. User-facing docs are `README.md` (Korean) — it is the usage reference; do not duplicate it here.
+Used by: TreadyServer, SosinCommerce-BE (both pin this crate by git rev) *(workspace)*.
 
-## Layout
+Rust library (crate `messaging`, edition 2024) that sends messages through Korean providers (Aligo SMS/MMS, Solapi Kakao 알림톡, SMTP email). Each provider is a Cargo feature (`aligo`, `solapi`, `email`), so consumers enable only what they need. GitHub: `devsosin/MessagingAPI`. Usage and code examples live in `README.md` (Korean); link to it, do not copy examples here.
 
-```text
-src/
-  lib.rs        feature-gated `pub mod`s; `ClientResult<T> = Result<T, ClientError>`
-  errors.rs     ClientError (pre-send problems: Configuration, InvalidData, HTTP/SMTP)
-  types.rs      shared Outcome<SendReceipt> / Failure / UnknownReason (aligo + solapi)
-  http.rs       default reqwest client (20s timeout, 5s connect)   [private]
-  env.rs        required()/optional() env readers                 [private]
-  aligo/        feature `aligo`  — SMS/LMS/MMS, remaining count
-  solapi/       feature `solapi` — Kakao 알림톡 send, delivery lookup, balance
-  email/        feature `email`  — SMTP via lettre (naver, gmail)
-tests/
-  outcome.rs    unit-style tests (mock server, no network to providers)
-  tester.rs     live tests, all `#[ignore]`
-docs/RUST_CODE_STYLE.md   code style guide
-docs/API.md               consumer-facing public API reference
-.claude/github-issue.yml  issue settings (see harness:github-issue)
-```
+## Public API
 
-Each provider module has the same shape: `config.rs` (`XxxConfig::new` / `from_env` / `to_sender`), `client.rs` (public methods), `provider.rs` (private request/response plumbing), `types.rs` (requests, responses, enums), `mod.rs` (the client struct, `new`, `with_client`, `with_base_url`).
+- Entry points: `messaging::{solapi::Solapi, aligo::AligoAPI, email::EmailSender}`, each built from its `config::*Config` (`new` / `from_env`). Shared result types are in `messaging::types`.
+- Contract: never auto-retry an `Unknown` outcome — the request may have gone through (double send). Keep it.
+- A breaking change bumps the version (pre-1.0: minor), gets a `v<x.y.z>` tag and lists what each consumer must update.
 
-## Public API surface
+## Code rules
 
-- `messaging::aligo::{config::AligoConfig, client…}`: `send_mass`, `send_image`, `remain`.
-- `messaging::solapi::{config::SolapiConfig, types::{Alimtalk, Delivery, MessageStatus}}`: `send_alimtalks`, `group_messages`, `balance`, `sendable_templates`, `template`, `Delivery::evaluate`; template types `Template`, `TemplateStatus`, `TemplateButton`, `SendableTemplateQuery`.
-- `messaging::email::{config::EmailConfig, types::{Email, BodyType}}`: `send_email`.
-- `messaging::types::Outcome` (`Sent` / `Failed` / `Unknown`) for sends; lookups return `Result<T, Failure>`.
-- Never auto-retry an `Unknown` outcome — the request may have gone through (double send). This is a deliberate contract; keep it.
+Follow the harness guides `/opt/harness/plugins/harness/docs/rust/CODE_STYLE.md` and `/opt/harness/plugins/harness/docs/rust/CLEAN_ARCHITECTURE.md` (rule text is not copied here). Find fixed names (`config`, `types`, `errors`, `constants`) with `grep`/`rg`, not a folder map.
 
-## Build and test
+Exceptions for this crate: provider modules sit directly under `src/` (`src/aligo`, `src/solapi`, `src/email`), each with `config` / `client` / `provider` / `types` (+ `errors` / `constants`) and its own helpers; only code shared by providers goes in `src/{types,errors,http,env}.rs`. Layer-check is not used.
 
-```sh
-cargo build --all-features
-cargo test --all-features                                  # unit tests; live tests are skipped (#[ignore])
-cargo test --features solapi -- --ignored test_solapi      # LIVE: real send, costs money
-cargo test --features solapi -- --ignored test_template    # LIVE read-only: template lookups (no send)
-```
+- Every public item has a doc comment (`# Errors` / `# Panics` where they apply).
+- A public enum that may grow is `#[non_exhaustive]`.
+- Renaming or removing a public item is breaking: check the consumers' references first.
+- Live tests are `#[ignore]`.
 
-- `cargo test --all-features` is the `verify` command (also in `.claude/github-issue.yml`). Verified passing in the task container (the 4 live tests show as ignored).
-- Live tests in `tests/tester.rs` load `.env` (git-ignored; never print or commit values). Key names:
+## Branches
+
+One branch: `master`. Work on `<type>/<id>-<summary>`, open a PR to `master`, merge with a merge commit. No `develop` / `deploy`: this is a library, CI is the only gate and runs on PRs to `master`.
+
+## Checks
+
+Run all of these locally before opening a PR (`verify` in `.claude/github-issue.yml` is the test line):
+
+| Command | Notes |
+|---|---|
+| `cargo fmt --check` | |
+| `cargo clippy --workspace --all-targets --all-features -- -D warnings` | without features `tests/outcome.rs` fails to build (needs `reqwest`) — known, tracked in #10 |
+| `cargo test --all-features` | = `verify`; live tests show as ignored |
+| `node /opt/harness/plugins/harness/skills/code-order/scripts/rust.mjs src tests` | item order; 11 of 22 files are out of order today, sorted in #10 PR-3 |
+
+## Tests
+
+- `tests/outcome.rs`: unit-style tests against a mock server (no provider network).
+- `tests/tester.rs`: live tests, all `#[ignore]`; run with `--ignored` (e.g. `cargo test --features solapi -- --ignored test_template`). They load `.env` (git-ignored; never print or commit values). Key names:
   - Solapi: `SOLAPI_API_KEY`, `SOLAPI_API_SECRET`, `SOLAPI_PF_ID`, `SOLAPI_SENDER_NUMBER`; the delivery test also needs `SOLAPI_TEST_RECEIVER`, `SOLAPI_TEST_TEMPLATE_ID`, `SOLAPI_TEST_VARIABLES`.
   - Aligo: `ALIGO_API_KEY`, `ALIGO_USER_ID`, `ALIGO_SENDER_NUMBER`, optional `ALIGO_TEST`.
   - Email: `EMAIL_SERVER`, `EMAIL_USERNAME`, `EMAIL_SENDER_NAME`, `EMAIL_PASSWORD`.
 - Confirm with the user before running any `--ignored` test: they hit real provider APIs, send real messages and are billed.
 - rust-analyzer shows feature-gated code as inactive unless `rust-analyzer.cargo.features` lists the features.
 
-## Consumer API docs
+## Refactoring
 
-Other repos and agents that use this crate read `docs/API.md` (public items only, env var names only). Keep it updated whenever the public API changes — part of the definition of done: any added, removed or changed `pub` item, signature, enum variant, env var name or feature gets reflected in `docs/API.md` (and README if it shows the same usage) in the same PR.
+`cargo clippy` → rust-analyzer find-references (grep when features are inactive) → `ponytail:ponytail-audit` → graphify if installed; write tool output to `/tmp`, never commit it.
 
-## Code style
+## Keep this file current
 
-Follow `docs/RUST_CODE_STYLE.md`: construct via `::new()`, private fields, enums in `types.rs` for fixed value sets, typed errors, no `unwrap` on external data, explicit unknown-outcome handling. Provider-specific helpers stay inside the provider module.
+A PR that changes structure, commands, public API rules, features or env var names fixes this file in the same PR (part of done). Check paths and commands with `node /opt/harness/plugins/harness/skills/workspace-claude-md/scripts/workspace-map.mjs --check CLAUDE.md`. A public API change also updates doc comments, the README examples and `docs/API.md` (until it is removed in #9 PR-B) and the version/migration note.
 
 ## Versioning and git
 
 - Issue ids are `MSG-NNN`; issue title format `[MSG-NNN] summary`. Labels: `provider:aligo|solapi|email` plus type labels.
 - Commits: Conventional Commits with the issue id in parentheses at the end, e.g. `feat(solapi): send through messages/v4/send-many/detail (MSG-002)`. Breaking API changes use `feat!:`.
-- Releases are a separate `chore: release X.Y.Z …` commit that bumps `version` in `Cargo.toml` (currently 0.4.0; pre-1.0, breaking changes bump the minor) and updates README. Work lands via PR branches (e.g. `fix/msg-002-solapi-group-id`) merged with merge commits.
+- Releases are a separate `chore: release X.Y.Z …` commit that bumps `version` in `Cargo.toml` (currently 0.4.0; pre-1.0, breaking changes bump the minor) and updates README.
 - `Cargo.lock` is git-ignored (library).
-
