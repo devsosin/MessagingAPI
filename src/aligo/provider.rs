@@ -1,13 +1,12 @@
 use reqwest::{RequestBuilder, multipart};
 
-use crate::{
-    ClientResult, http,
-    types::{Failure, Outcome},
-};
-
 use super::{
     AligoAPI,
     types::{AligoResponse, Remain, SendReceipt},
+};
+use crate::{
+    ClientResult, http,
+    types::{Failure, Outcome},
 };
 
 impl AligoAPI {

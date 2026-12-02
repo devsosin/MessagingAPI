@@ -1,15 +1,14 @@
-use crate::{
-    ClientResult,
-    errors::ClientError,
-    types::{Failure, Outcome},
-};
-
 use super::{
     Solapi,
     types::{
         Alimtalk, Balance, MAX_MESSAGES, MessageListResponse, MessageStatus, SendManyBody,
         SendReceipt, SendableTemplateQuery, Template,
     },
+};
+use crate::{
+    ClientResult,
+    errors::ClientError,
+    types::{Failure, Outcome},
 };
 
 impl Solapi {
