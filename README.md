@@ -124,6 +124,37 @@ match mailer.send_email(&email).await? {
 
 STARTTLS(587), 연결 풀 5개. SMTP 서버가 4xx/5xx 로 답하거나 TLS 가 실패하면 `Err(email::Error::Smtp)`.
 
+## Solapi 웹훅 수신 (feature `solapi-webhook`)
+
+기본으로 꺼져 있다: `messaging = { …, features = ["solapi", "solapi-webhook"] }`. 이 크레이트는 라우트를 열지 않는다. 서버가 받은 **원본 body 바이트 + 헤더**를 넘기면 서명 검증과 파싱을 해 준다(메시지 리포트 `SINGLE-REPORT` 만, 그룹 리포트·팩스는 `UnsupportedEvent`).
+
+```rust
+use messaging::solapi::webhook::{SolapiWebhook, WebhookError, WebhookHeaders};
+
+// axum: async fn solapi_hook(State(hook): State<SolapiWebhook>, headers: HeaderMap, body: Bytes) -> StatusCode
+let h = WebhookHeaders::from_lookup(|n| headers.get(n).and_then(|v| v.to_str().ok()));
+match hook.verify_and_parse(&body, &h) {
+    Ok(reports) => { /* 저장만 하고 바로 200, 처리는 비동기 */ StatusCode::OK }
+    Err(messaging::Error::Solapi(messaging::solapi::Error::Webhook(e))) => {
+        tracing::warn!(reason = %e); // 사유만(secret·서명·번호는 들어 있지 않다)
+        StatusCode::from_u16(e.http_status()).unwrap_or(StatusCode::UNAUTHORIZED)
+    }
+    Err(_) => StatusCode::INTERNAL_SERVER_ERROR,
+}
+```
+
+actix 도 같다: `req.headers().get(n)` 로 `from_lookup` 을 만들고 `web::Bytes` 를 넘긴다. body 는 JSON 으로 파싱한 뒤 다시 직렬화하지 말고 받은 바이트 그대로 넘긴다.
+
+- **응답**: 서명·헤더 오류 `401`(`WebhookError::http_status()`), 너무 큼 `413`, 서명은 맞는데 본문·이벤트를 못 읽음 `200`(로그만; 재시도해도 소용없다), 정상 `200`. 5초 안에 응답한다.
+- **설정**: `SolapiWebhook::new(secret)` 또는 `from_env()`(`SOLAPI_WEBHOOK_SECRET`, 평문). `with_tolerance`(기본 300초), `with_max_body`(기본 1MB, 서버 자체 body 제한도 Solapi 콘솔의 Maximum Size 이상으로), `allow_legacy_secret_header(true)`(서명이 없고 `X-Solapi-Secret` 만 오는 경우에만. 매번 같은 값이라 변조·재전송을 막지 못한다).
+- **여러 계정**: 계정별 URL 경로(`/webhooks/solapi/<토큰>`)로 secret 을 골라 `SolapiWebhook::new(secret)` 를 쓰거나, 후보 검증기 목록으로 `SolapiWebhook::verify_any(&hooks, &body, &h)` → `(맞은 위치, reports)`. `secret_id(secret)` 는 `X-Solapi-Secret` 값(= SHA1 hex)이고 `h.secret_id()` 로 받은 값과 상수 시간으로 비교한다. 이 값은 서명 키와 같으니 로그에 남기지 않는다.
+- **중복·순서**: 같은 리포트가 다시 오거나 순서가 바뀔 수 있다. 메시지(`messageId`)마다 마지막으로 적용한 `report.state()` 를 저장해 두고 `merge(held.as_ref(), &report)` → `Applied`(저장) / `Duplicate` / `Stale`(무시). 진행 → 실패 → 수신(`4000`) 순으로만 나아가고 `4000` 은 덮어쓰지 않는다. 실패 → 수신은 허용한다(대체발송 성공).
+- **대체발송**: 알림톡이 `3107` 로 실패해도 같은 `messageId` 의 `4000` 이나 같은 `groupId` 의 SMS/LMS 리포트가 뒤따를 수 있다. 한 알림톡의 리포트 전체를 `resolve(&reports, now_unix, &FallbackPolicy::default())` 에 넣으면 `Pending` / `Delivered { by_fallback }` / `Failed` 를 준다. `FallbackPolicy { expected, grace }`: 계정에 대체발송이 설정돼 있는지는 크레이트가 알 수 없으니 호출자가 알려 준다(기본 `true`, 유예 5분, 실패 리포트의 `dateReported` 기준). `Failed` 뒤에 늦게 온 `4000` 도 `merge` 가 `Applied` 로 돌려주니 정정할 수 있다.
+- **폴링은 유지**: 1단계는 웹훅을 "결과가 도착했다"는 신호와 중복 제거로 쓰고(필요하면 `group_messages` 로 한 번 더 읽어 기존 판정 재사용), 폴링은 간격만 늘려 안전망으로 둔다. 대체발송 유예와 24시간 포기 같은 타이머, 웹훅 `INACTIVE`·서버 장애는 폴링이 메운다.
+- **발송에 id 싣기**: `Alimtalk::with_custom_fields([("order", "42")])` 로 보낸 값이 리포트의 `custom_fields()` 로 돌아오면 조회 없이 매칭할 수 있다(Solapi 가 돌려주는지는 시험 발송으로 확인).
+
+Solapi 콘솔 설정: 웹훅 → 이벤트 "메시지 리포트", 수신 URL(HTTPS), secret(서버가 `SolapiWebhook` 에 넘기는 값과 같게), Timeout·Interval Time·Maximum Size 는 기본값에서 시작한다(Maximum Size 는 서버 body 제한 이하, 문서상 약 500KB). 시험 발송으로 실제 헤더·재시도 시각·대체발송 형태를 확인한 뒤 확정한다. 계정당 웹훅은 기본 2개.
+
 ## Environment Variables
 
 `XxxConfig::from_env()` 가 읽는다. 없으면 사업자 오류의 `Config(변수명)`.
@@ -141,6 +172,9 @@ SOLAPI_API_SECRET=
 SOLAPI_PF_ID=
 SOLAPI_SENDER_NUMBER=
 
+# Solapi 웹훅 (feature solapi-webhook)
+SOLAPI_WEBHOOK_SECRET=   # SolapiWebhook::from_env()
+
 # Aligo
 ALIGO_API_KEY=
 ALIGO_USER_ID=
@@ -150,7 +184,7 @@ ALIGO_TEST=Y|N   # 선택
 
 ## 버전
 
-Semver, 0.x 에서는 breaking 변경이 **minor** 를 올린다(`feat!:` 커밋, `chore: release X.Y.Z` 커밋). minor 를 고정(`0.5`)하고 릴리스 커밋을 읽고 올린다. `#[non_exhaustive]` 가 아닌 공개 enum(`Outcome`)에 variant 를 더하거나 시그니처를 바꾸거나 항목을 지우면 breaking 이다. 현재 버전은 `Cargo.toml`. 0.5.0 이 오류를 `messaging::Result`/`Error` 로 통합(아래 마이그레이션), 0.4.0 템플릿 조회, 0.3.0 `Outcome::Unknown`, 0.2.0 현재 API 시작.
+Semver, 0.x 에서는 breaking 변경이 **minor** 를 올린다(`feat!:` 커밋, `chore: release X.Y.Z` 커밋). minor 를 고정(`0.5`)하고 릴리스 커밋을 읽고 올린다. `#[non_exhaustive]` 가 아닌 공개 enum(`Outcome`)에 variant 를 더하거나 시그니처를 바꾸거나 항목을 지우면 breaking 이다. 현재 버전은 `Cargo.toml`. 0.6.0 이 웹훅 수신(`solapi-webhook`, 추가만)과 `Alimtalk::with_custom_fields` 를 더했고(마이그레이션 없음), 0.5.0 이 오류를 `messaging::Result`/`Error` 로 통합(아래 마이그레이션), 0.4.0 템플릿 조회, 0.3.0 `Outcome::Unknown`, 0.2.0 현재 API 시작.
 
 ## Tests
 
