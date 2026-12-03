@@ -18,7 +18,17 @@ TLS 는 rustls 를 쓴다(reqwest, lettre).
 
 ## 결과와 오류
 
-- 모든 호출은 `messaging::Result<T>` (= `Result<T, messaging::Error>`)를 돌려줘 `?` 하나로 처리한다. `Error` 는 `Solapi(solapi::Error)` · `Aligo(aligo::Error)` · `Email(email::Error)` 로 사업자 오류를 묶고(`From`), `error.kind()`(`ErrorKind`: `LowBalance`, `AuthFailed`, `IpNotAllowed`, `InvalidNumber`, `Upstream`, `Config`, `InvalidInput`)와 `error.is_transient()`(`Upstream` 만 true, 이메일은 4xx SMTP 응답만)를 제공한다. 사업자 거절은 `Err(Refused { .. })`, 설정 누락은 `Config(변수명)`, 잘못된 입력은 `InvalidInput { field, reason }`, 연결 자체가 안 열린 전송 실패는 `Transport`.
+- 모든 호출은 `messaging::Result<T>` (= `Result<T, messaging::Error>`)를 돌려줘 `?` 하나로 처리한다. `Error` 는 `Solapi(solapi::Error)` · `Aligo(aligo::Error)` · `Email(email::Error)` 로 사업자 오류를 묶고(`From`), `error.kind()`(`ErrorKind`: `LowBalance`, `AuthFailed`, `IpNotAllowed`, `InvalidNumber`, `InvalidAddress`, `Upstream`, `Config`, `InvalidInput`; `non_exhaustive`)와 `error.is_transient()`(분류 도우미: `Upstream` 만 true, 이메일은 4xx SMTP 응답만)를 제공한다. 사업자 거절은 `Err(Refused { .. })`, 설정 누락은 `Config(변수명)`, 잘못된 입력은 `InvalidInput { field, reason }`, 연결 자체가 안 열린 전송 실패는 `Transport`.
+- **재시도 정책은 호출자 몫이다.** 크레이트는 발송을 한 번 시도하고 분류된 오류만 돌려준다(재시도·대기·포기 기준 없음). `is_transient()` 는 "다시 시도해 볼 만한 종류인가"만 알려 준다. `Ok(Outcome::Unknown)` 은 오류가 아니라 `is_transient()` 와 무관하며 자동 재시도 금지다.
+- 받는 사람 문제(`kind()`):
+
+| `ErrorKind` | 판정 | `is_transient()` |
+|---|---|---|
+| `InvalidNumber` | Solapi 거절 메시지의 상태 코드 `3010`(수신번호 형식 오류)·`3032`(미가입자), 코드가 없거나 다르면 문구("수신번호", "수신자", "receiver", "invalid to")로 폴백. "발신번호"·"템플릿 번호"는 해당 없음 | false |
+| `InvalidAddress` | 이메일: 발송 전 주소 형식 검사 실패(`InvalidInput { field: "receiver" }`), SMTP 수신자 거절 550·551·553 | false |
+| `Upstream` | 사업자·네트워크 문제, 그 밖의 SMTP 응답(4xx 는 일시적, 5xx 는 아님) | true (이메일은 4xx 만) |
+
+  `InvalidNumber`(문자·알림톡)와 `InvalidAddress`(이메일)는 같은 뜻의 짝이다: 받는 사람이 잘못됐으니 같은 수신자로 다시 보내도 소용없다. Aligo 는 번호 거절 `result_code` 가 확인되지 않아 문구로만 분류한다. 코드 근거: [Solapi 메시지 상태 코드](https://solapi.com/developers/api/msgstatus).
 - 문자·알림톡·이메일 발송은 `Result<Outcome<..>>` 를 돌려준다(이메일은 `Outcome<()>`). `Err` = "나가지 않았음이 확실함", `Ok(Unknown)` = "나갔을 수도 있음".
   - `Sent(receipt)`: 사업자가 받아들임
   - `Unknown(reason)`: 요청이 닿았을 수 있는데 무엇이 나갔는지 모름. **자동으로 다시 보내지 않는다** — 두 번 발송될 수 있다. `reason`(`UnknownReason`, `Display` 지원):
@@ -184,7 +194,7 @@ ALIGO_TEST=Y|N   # 선택
 
 ## 버전
 
-Semver, 0.x 에서는 breaking 변경이 **minor** 를 올린다(`feat!:` 커밋, `chore: release X.Y.Z` 커밋). minor 를 고정(`0.5`)하고 릴리스 커밋을 읽고 올린다. `#[non_exhaustive]` 가 아닌 공개 enum(`Outcome`)에 variant 를 더하거나 시그니처를 바꾸거나 항목을 지우면 breaking 이다. 현재 버전은 `Cargo.toml`. 0.6.0 이 웹훅 수신(`solapi-webhook`, 추가만)과 `Alimtalk::with_custom_fields` 를 더했고(마이그레이션 없음), 0.5.0 이 오류를 `messaging::Result`/`Error` 로 통합(아래 마이그레이션), 0.4.0 템플릿 조회, 0.3.0 `Outcome::Unknown`, 0.2.0 현재 API 시작.
+Semver, 0.x 에서는 breaking 변경이 **minor** 를 올린다(`feat!:` 커밋, `chore: release X.Y.Z` 커밋). minor 를 고정(`0.5`)하고 릴리스 커밋을 읽고 올린다. `#[non_exhaustive]` 가 아닌 공개 enum(`Outcome`)에 variant 를 더하거나 시그니처를 바꾸거나 항목을 지우면 breaking 이다. 현재 버전은 `Cargo.toml`. 0.6.1 이 오류 분류만 고쳤고(`ErrorKind::InvalidAddress` 추가, `InvalidNumber` 를 상태 코드 기준으로; 신기능 없음, 아래 0.6.1 마이그레이션), 0.6.0 이 웹훅 수신(`solapi-webhook`, 추가만)과 `Alimtalk::with_custom_fields` 를 더했고(마이그레이션 없음), 0.5.0 이 오류를 `messaging::Result`/`Error` 로 통합(아래 마이그레이션), 0.4.0 템플릿 조회, 0.3.0 `Outcome::Unknown`, 0.2.0 현재 API 시작.
 
 ## Tests
 
@@ -195,6 +205,19 @@ cargo test --features solapi -- --ignored test_template   # 템플릿 조회(읽
 ```
 
 실제 사업자를 부르는 테스트(`tests/tester.rs`)는 모두 `#[ignore]` 다.
+
+## 0.6.1 마이그레이션 (동작 변경)
+
+`ErrorKind` 는 `non_exhaustive` 라 컴파일은 그대로 되지만, 아래 입력은 다른 `kind()` 로 나온다. 소비자는 rev(또는 `v0.6.1` 태그)를 올리고 `match` 를 확인한다.
+
+| 상황 | 0.6.0 | 0.6.1 |
+|---|---|---|
+| 이메일 수신자 SMTP 거절(550·551·553) | `Upstream` | `InvalidAddress` |
+| 이메일 주소 형식 오류(`InvalidInput { field: "receiver" }`) | `InvalidInput` | `InvalidAddress` |
+| Solapi 등록 거절 상태 코드 `3010`·`3032` | 문구에 따라 | `InvalidNumber` |
+| 오류 문구에 "발신번호"·"템플릿 번호"·"수신거부" 등만 있음 | `InvalidNumber` | `Upstream` (수신번호·수신자·receiver·invalid to 만 `InvalidNumber`) |
+
+변경 요령: `ErrorKind` 를 `match` 하는 곳에 `InvalidAddress` arm 을 더한다(받는 사람 문제는 `InvalidNumber | InvalidAddress` 로 함께 처리). 이메일 `InvalidInput` 을 받는 사람 문제와 구분하던 곳은 `kind()` 대신 `email::Error::InvalidInput { field, .. }` 로 가른다. 재시도는 호출자가 정한다.
 
 ## 0.5.0 마이그레이션 (breaking)
 

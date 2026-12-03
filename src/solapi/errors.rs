@@ -143,6 +143,16 @@ impl fmt::Display for DeliveryCode {
     }
 }
 
+/// The refusal's kind. A message status code the Solapi status table ties to the receiver number
+/// decides first (`3010` 수신번호 형식 오류, `3032` 미가입자); only without one, Solapi's wording
+/// does ([`ErrorKind::from_message`]).
+pub(super) fn refusal_kind(code: Option<&DeliveryCode>, message: &str) -> ErrorKind {
+    match code.map(DeliveryCode::code) {
+        Some("3010" | "3032") => ErrorKind::InvalidNumber,
+        _ => ErrorKind::from_message(message),
+    }
+}
+
 /// Error body: `{ "errorCode": "…", "errorMessage": "…" }`.
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -214,6 +224,30 @@ mod tests {
         );
         assert_eq!(money.kind(), ErrorKind::LowBalance);
         assert!(!money.is_transient());
+    }
+
+    #[test]
+    fn receiver_codes_decide_before_wording() {
+        for (code, text) in [("3032", "미가입자"), ("3010", "수신번호 형식 오류")] {
+            let code = DeliveryCode::from(code);
+            // The code wins even when the wording says something else.
+            assert_eq!(
+                refusal_kind(Some(&code), "알 수 없는 오류"),
+                ErrorKind::InvalidNumber,
+                "{text}"
+            );
+        }
+        let other = DeliveryCode::from("3059");
+        assert_eq!(refusal_kind(Some(&other), "x"), ErrorKind::Upstream);
+        // No code, or an unrelated one: the wording is the fallback.
+        assert_eq!(
+            refusal_kind(None, "수신번호 오류"),
+            ErrorKind::InvalidNumber
+        );
+        assert_eq!(
+            refusal_kind(Some(&other), "등록되지 않은 발신번호입니다."),
+            ErrorKind::Upstream
+        );
     }
 
     #[test]

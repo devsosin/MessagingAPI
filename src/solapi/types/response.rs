@@ -2,8 +2,7 @@ use serde::Deserialize;
 
 use super::delivery::MessageStatus;
 use crate::{
-    errors::ErrorKind,
-    solapi::errors::Error,
+    solapi::errors::{Error, refusal_kind},
     types::{Outcome, UnknownReason},
 };
 
@@ -53,9 +52,10 @@ impl SendManyResponse {
             let message = first
                 .map(MessageStatus::describe)
                 .unwrap_or_else(|| "every message was refused at registration".into());
+            let code = first.map(MessageStatus::code);
             return Err(Error::Refused {
-                kind: ErrorKind::from_message(&message),
-                code: first.map(MessageStatus::code),
+                kind: refusal_kind(code.as_ref(), &message),
+                code,
                 message,
             });
         }
@@ -118,7 +118,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::solapi::errors::DeliveryCode;
+    use crate::{errors::ErrorKind, solapi::errors::DeliveryCode};
 
     fn answer(value: serde_json::Value) -> Result<Outcome<SendReceipt>, Error> {
         serde_json::from_value::<SendManyResponse>(value)
@@ -170,6 +170,16 @@ mod tests {
         assert_eq!(kind, ErrorKind::LowBalance);
         assert_eq!(code, Some(DeliveryCode::Unknown("1030".into())));
         assert_eq!(message, "1030 잔액 부족");
+
+        // 3032 (미가입자) is a refused receiver number by its code, whatever the wording.
+        let Err(Error::Refused { kind, code, .. }) = answer(json!({
+            "groupInfo": { "groupId": "G4", "count": { "registeredFailed": 1, "registeredSuccess": 0 } },
+            "failedMessageList": [{ "statusCode": "3032", "statusMessage": "미가입자" }]
+        })) else {
+            panic!("expected refused")
+        };
+        assert_eq!(kind, ErrorKind::InvalidNumber);
+        assert_eq!(code, Some(DeliveryCode::Unknown("3032".into())));
     }
 
     #[test]

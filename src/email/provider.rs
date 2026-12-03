@@ -28,3 +28,76 @@ impl EmailSender {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        io::{BufRead, BufReader, Write},
+        net::TcpListener,
+        thread,
+    };
+
+    use lettre::{AsyncSmtpTransport, Tokio1Executor};
+
+    use super::*;
+    use crate::{email::types::BodyType, errors::ErrorKind};
+
+    /// A plain SMTP server that answers the RCPT command with `rcpt` (e.g. `"550 no such user"`).
+    fn smtp_server(rcpt: &'static str) -> u16 {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        thread::spawn(move || {
+            let (stream, _) = listener.accept().expect("accept");
+            let mut out = stream.try_clone().expect("clone");
+            let mut lines = BufReader::new(stream);
+            out.write_all(b"220 test\r\n").ok();
+            let mut line = String::new();
+            while lines.read_line(&mut line).is_ok_and(|n| n > 0) {
+                let cmd = line.to_uppercase();
+                let reply = if cmd.starts_with("EHLO") || cmd.starts_with("MAIL") {
+                    "250 ok".to_owned()
+                } else if cmd.starts_with("RCPT") {
+                    rcpt.to_owned()
+                } else {
+                    "221 bye".to_owned()
+                };
+                out.write_all(format!("{reply}\r\n").as_bytes()).ok();
+                line.clear();
+            }
+        });
+        port
+    }
+
+    async fn send_to(port: u16) -> Result<Outcome<()>, Error> {
+        let sender = EmailSender {
+            sender: "me@example.com".parse().expect("mailbox"),
+            mailer: AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous("127.0.0.1")
+                .port(port)
+                .build(),
+        };
+        let email = Email::new("to@example.com", "s", "b", BodyType::Text);
+        let message = sender.build(&email)?;
+        sender.deliver(message).await
+    }
+
+    #[tokio::test]
+    async fn recipient_rejections_are_invalid_address_and_not_transient() {
+        for reply in ["550 no such user", "551 user not local", "553 bad mailbox"] {
+            let error = send_to(smtp_server(reply)).await.expect_err(reply);
+            assert_eq!(error.kind(), ErrorKind::InvalidAddress, "{reply}");
+            assert!(!error.is_transient(), "{reply}");
+        }
+    }
+
+    #[tokio::test]
+    async fn other_smtp_replies_are_upstream_and_only_4xx_is_transient() {
+        let busy = send_to(smtp_server("451 try later")).await.expect_err("451");
+        assert_eq!(busy.kind(), ErrorKind::Upstream);
+        assert!(busy.is_transient());
+        let refused = send_to(smtp_server("554 transaction failed"))
+            .await
+            .expect_err("554");
+        assert_eq!(refused.kind(), ErrorKind::Upstream);
+        assert!(!refused.is_transient());
+    }
+}
