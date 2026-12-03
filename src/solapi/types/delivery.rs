@@ -71,9 +71,10 @@ impl MessageStatus {
     }
 }
 
-/// Solapi status codes by class. The fine-grained codes are not consistent enough to rely on (the
-/// official example pairs `3040` with "등록되지 않은 발신번호" while the code table says 전송시간 초과),
-/// so decisions use the class only and keep the code and message for display.
+/// Solapi status codes by class. Carrier and device codes (3xxx) are not consistent enough to rely
+/// on (an official example once paired `3040` with "등록되지 않은 발신번호" while the code table says
+/// 전송시간 초과), so decisions use the class only and keep the code and message for display. The
+/// registration-stage codes that say what to fix are read when a send is refused (see [`crate::solapi::Error::Refused`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum StatusClass {

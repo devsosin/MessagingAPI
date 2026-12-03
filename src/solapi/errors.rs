@@ -158,10 +158,12 @@ impl ErrorResponse {
         let message = format!("{} {}", self.error_code, self.error_message)
             .trim()
             .to_owned();
-        let kind = match status {
-            401 | 403 if mentions_ip(&message) => ErrorKind::IpNotAllowed,
-            401 | 403 => ErrorKind::AuthFailed,
-            _ => ErrorKind::from_message(&message),
+        let kind = match (status, kind_of_error_code(&self.error_code)) {
+            (401 | 403, _) if mentions_ip(&message) => ErrorKind::IpNotAllowed,
+            (_, Some(by_code)) => by_code,
+            (401 | 403, None) => ErrorKind::AuthFailed,
+            (429 | 500..=599, None) => ErrorKind::Upstream,
+            (_, None) => ErrorKind::from_message(&message),
         };
         Error::Refused {
             kind,
@@ -169,6 +171,52 @@ impl ErrorResponse {
             message,
         }
     }
+}
+
+/// The `errorCode` of an error body: `InvalidApiKey`, `NotEnoughBalance` (both seen in Solapi's
+/// answers) and `InactiveApiKey` (400 for a key unused for 30 days,
+/// <https://solapi.com/notices/20261104-183655>).
+fn kind_of_error_code(code: &str) -> Option<ErrorKind> {
+    match code {
+        "InvalidApiKey" | "InactiveApiKey" => Some(ErrorKind::AuthFailed),
+        "NotEnoughBalance" => Some(ErrorKind::LowBalance),
+        _ => None,
+    }
+}
+
+/// The refusal's kind. The message status code decides first ([`kind_of_status`]); only without a
+/// known one, Solapi's wording does ([`ErrorKind::from_message`]).
+pub(super) fn refusal_kind(code: Option<&DeliveryCode>, message: &str) -> ErrorKind {
+    code.and_then(|c| kind_of_status(c.code()))
+        .unwrap_or_else(|| ErrorKind::from_message(message))
+}
+
+/// Registration-stage status codes of Solapi's status table
+/// (<https://solapi.com/developers/api/msgstatus>) that say what to fix:
+///
+/// - receiver: `3010` 수신번호 형식 오류, `3032` 미가입자
+/// - sender: `1060` 차단된 발신번호, `1062`/`2062` 발신번호 미등록, `3013` 발신번호 형식 오류, `3059`
+///   변작된 발신번호, `3112` 변작으로 등록된 발신번호 사용, `3113` 번호도용문자차단서비스 가입 발신번호,
+///   `1041` 유효하지 않은 플러스친구, `3101` 발신 프로필 키 무효, `3106` 유효하지 않은 옐로아이디
+/// - template: `1042` 유효하지 않은 템플릿 아이디, `1043` 등록한 템플릿과 내용이 다름, `1046`/`1047`
+///   버튼 불일치, `1055`/`1059` 강조형 title, `1057` 템플릿 변수 불일치, `3103` 메시지와 템플릿 불일치,
+///   `3105` 미등록 템플릿
+/// - account: `1020` 계정·패스워드 오류, `1030`/`2230` 잔액 부족
+/// - Solapi's own: `1024`/`2024` 서버 오류
+fn kind_of_status(code: &str) -> Option<ErrorKind> {
+    Some(match code {
+        "3010" | "3032" => ErrorKind::InvalidNumber,
+        "1041" | "1060" | "1062" | "2062" | "3013" | "3059" | "3101" | "3106" | "3112" | "3113" => {
+            ErrorKind::InvalidSender
+        }
+        "1042" | "1043" | "1046" | "1047" | "1055" | "1057" | "1059" | "3103" | "3105" => {
+            ErrorKind::InvalidTemplate
+        }
+        "1020" => ErrorKind::AuthFailed,
+        "1030" | "2230" => ErrorKind::LowBalance,
+        "1024" | "2024" => ErrorKind::Upstream,
+        _ => return None,
+    })
 }
 
 #[cfg(test)]
@@ -214,6 +262,99 @@ mod tests {
         );
         assert_eq!(money.kind(), ErrorKind::LowBalance);
         assert!(!money.is_transient());
+    }
+
+    #[test]
+    fn receiver_codes_decide_before_wording() {
+        for (code, text) in [("3032", "미가입자"), ("3010", "수신번호 형식 오류")] {
+            let code = DeliveryCode::from(code);
+            // The code wins even when the wording says something else.
+            assert_eq!(
+                refusal_kind(Some(&code), "알 수 없는 오류"),
+                ErrorKind::InvalidNumber,
+                "{text}"
+            );
+        }
+        // No code, or one the crate does not know: the wording is the fallback.
+        let other = DeliveryCode::from("3059-x");
+        assert_eq!(
+            refusal_kind(None, "수신번호 오류"),
+            ErrorKind::InvalidNumber
+        );
+        assert_eq!(
+            refusal_kind(Some(&other), "등록되지 않은 발신번호입니다."),
+            ErrorKind::InvalidSender
+        );
+        assert_eq!(refusal_kind(Some(&other), "x"), ErrorKind::Rejected);
+    }
+
+    #[test]
+    fn status_codes_decide_what_to_fix() {
+        let kind = |code: &str| refusal_kind(Some(&DeliveryCode::from(code)), "알 수 없음");
+        for (codes, expected) in [
+            (&["3010", "3032"][..], ErrorKind::InvalidNumber),
+            (
+                &[
+                    "1041", "1060", "1062", "2062", "3013", "3059", "3101", "3106", "3112", "3113",
+                ],
+                ErrorKind::InvalidSender,
+            ),
+            (
+                &[
+                    "1042", "1043", "1046", "1047", "1055", "1057", "1059", "3103", "3105",
+                ],
+                ErrorKind::InvalidTemplate,
+            ),
+            (&["1020"], ErrorKind::AuthFailed),
+            (&["1030", "2230"], ErrorKind::LowBalance),
+            (&["1024", "2024"], ErrorKind::Upstream),
+        ] {
+            for code in codes {
+                assert_eq!(kind(code), expected, "{code}");
+            }
+        }
+        // The wording does not override a known code.
+        assert_eq!(
+            refusal_kind(Some(&DeliveryCode::from("3105")), "잔액이 부족합니다"),
+            ErrorKind::InvalidTemplate
+        );
+        // A code outside the table (a carrier or device state) is not classified.
+        assert_eq!(kind("3040"), ErrorKind::Rejected);
+    }
+
+    #[test]
+    fn error_codes_and_http_status_decide_before_wording() {
+        let kind = |status, code: &str, message: &str| {
+            ErrorResponse {
+                error_code: code.into(),
+                error_message: message.into(),
+            }
+            .into_error(status)
+            .kind()
+        };
+        assert_eq!(kind(400, "InactiveApiKey", "x"), ErrorKind::AuthFailed);
+        assert_eq!(kind(401, "InvalidApiKey", ""), ErrorKind::AuthFailed);
+        assert_eq!(kind(400, "NotEnoughBalance", "x"), ErrorKind::LowBalance);
+        // Transient: rate limit and server errors, whatever the body says.
+        for status in [429, 500, 502, 503] {
+            let e = ErrorResponse::default().into_error(status);
+            assert_eq!(e.kind(), ErrorKind::Upstream, "{status}");
+            assert!(e.is_transient(), "{status}");
+        }
+        assert_eq!(kind(500, "X", "발신번호"), ErrorKind::Upstream);
+        // An unreadable 4xx is refused, not transient.
+        let unknown = ErrorResponse::default().into_error(400);
+        assert_eq!(unknown.kind(), ErrorKind::Rejected);
+        assert!(!unknown.is_transient());
+        // Wording is the last resort.
+        assert_eq!(
+            kind(400, "X", "등록되지 않은 발신번호"),
+            ErrorKind::InvalidSender
+        );
+        assert_eq!(
+            kind(400, "X", "템플릿이 없습니다"),
+            ErrorKind::InvalidTemplate
+        );
     }
 
     #[test]

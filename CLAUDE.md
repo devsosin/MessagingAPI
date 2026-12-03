@@ -61,5 +61,5 @@ A PR that changes structure, commands, public API rules, features or env var nam
 
 - Issue ids are `MSG-NNN`; issue title format `[MSG-NNN] summary`. Labels: `provider:aligo|solapi|email` plus type labels.
 - Commits: Conventional Commits with the issue id in parentheses at the end, e.g. `feat(solapi): send through messages/v4/send-many/detail (MSG-002)`. Breaking API changes use `feat!:`.
-- Releases are a separate `chore: release X.Y.Z …` commit that bumps `version` in `Cargo.toml` (currently 0.6.0; pre-1.0, breaking changes bump the minor) and updates README.
+- Releases are a separate `chore: release X.Y.Z …` commit that bumps `version` in `Cargo.toml` (currently 0.6.1; pre-1.0, breaking changes bump the minor) and updates README.
 - `Cargo.lock` is git-ignored (library).

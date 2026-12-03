@@ -18,7 +18,24 @@ TLS 는 rustls 를 쓴다(reqwest, lettre).
 
 ## 결과와 오류
 
-- 모든 호출은 `messaging::Result<T>` (= `Result<T, messaging::Error>`)를 돌려줘 `?` 하나로 처리한다. `Error` 는 `Solapi(solapi::Error)` · `Aligo(aligo::Error)` · `Email(email::Error)` 로 사업자 오류를 묶고(`From`), `error.kind()`(`ErrorKind`: `LowBalance`, `AuthFailed`, `IpNotAllowed`, `InvalidNumber`, `Upstream`, `Config`, `InvalidInput`)와 `error.is_transient()`(`Upstream` 만 true, 이메일은 4xx SMTP 응답만)를 제공한다. 사업자 거절은 `Err(Refused { .. })`, 설정 누락은 `Config(변수명)`, 잘못된 입력은 `InvalidInput { field, reason }`, 연결 자체가 안 열린 전송 실패는 `Transport`.
+- 모든 호출은 `messaging::Result<T>` (= `Result<T, messaging::Error>`)를 돌려줘 `?` 하나로 처리한다. `Error` 는 `Solapi(solapi::Error)` · `Aligo(aligo::Error)` · `Email(email::Error)` 로 사업자 오류를 묶고(`From`), `error.kind()`(`ErrorKind`: `LowBalance`, `AuthFailed`, `IpNotAllowed`, `InvalidNumber`, `InvalidAddress`, `InvalidSender`, `InvalidTemplate`, `Upstream`, `Rejected`, `Config`, `InvalidInput`; `non_exhaustive`)와 `error.is_transient()`(분류 도우미: `Upstream` 만 true)를 제공한다. 사업자 거절은 `Err(Refused { .. })`, 설정 누락은 `Config(변수명)`, 잘못된 입력은 `InvalidInput { field, reason }`, 연결 자체가 안 열린 전송 실패는 `Transport`.
+- **재시도 정책은 호출자 몫이다.** 크레이트는 발송을 한 번 시도하고 분류된 오류만 돌려준다(재시도·대기·포기 기준 없음). `is_transient()` 는 "다시 시도해 볼 만한 종류인가"만 알려 준다. `Ok(Outcome::Unknown)` 은 오류가 아니라 `is_transient()` 와 무관하며 자동 재시도 금지다.
+- 오류 종류와 `is_transient()`. 재시도로 고쳐지는 것은 `Upstream` 하나뿐이다. 나머지는 받는 사람·발신자·계정·입력을 먼저 고쳐야 한다:
+
+| `ErrorKind` | 뜻과 판정 | `is_transient()` |
+|---|---|---|
+| `InvalidNumber` | 수신번호 거절. Solapi 상태 코드 `3010`(수신번호 형식 오류)·`3032`(미가입자) | false |
+| `InvalidAddress` | 이메일 받는 사람 문제: 주소 형식 검사 실패(`InvalidInput { field: "receiver" }`), SMTP 550·551·553 | false |
+| `InvalidSender` | 발신자 거절: Solapi `1060`·`1062`·`2062`·`3013`·`3059`·`3112`·`3113`(발신번호), `1041`·`3101`·`3106`(발신 프로필·채널); 이메일은 5xx 응답 문구에 "sender" | false |
+| `InvalidTemplate` | 알림톡 템플릿 문제: `1042`·`1043`·`1046`·`1047`·`1055`·`1057`·`1059`·`3103`·`3105` | false |
+| `AuthFailed` | 인증 실패: Solapi 상태 `1020`, `errorCode` `InvalidApiKey`·`InactiveApiKey`, HTTP 401/403; SMTP 530·534·535·538 | false |
+| `IpNotAllowed` | 허용되지 않은 IP(401/403 + IP 언급) | false |
+| `LowBalance` | 잔액 부족: Solapi `1030`·`2230`, `errorCode` `NotEnoughBalance` | false |
+| `Config` / `InvalidInput` | 설정 누락 / 발송 전 입력 거부 | false |
+| `Rejected` | 거절됐으나 크레이트가 이유를 읽지 못함(모르는 응답, 위 외의 SMTP 5xx, TLS·설정 실패) | false |
+| `Upstream` | 연결 실패, HTTP 429·5xx, Solapi `1024`·`2024`(서버 오류), SMTP 4xx | **true** |
+
+  판정 순서: ① Solapi 상태 코드·`errorCode`(공식 [상태 코드표](https://solapi.com/developers/api/msgstatus), API Key 비활성 [공지](https://solapi.com/notices/20261104-183655)) → ② HTTP 상태(429·5xx) → ③ 오류 문구(폴백: "수신번호"·"수신자"·"receiver"·"invalid to" / "발신번호"·"sender" / "템플릿"·"template"; 단독 "번호"는 쓰지 않음). 아무것도 맞지 않으면 `Rejected`(일시적이라고 알 수 없으니 재시도 대상이 아님). Aligo 는 `result_code` 별 의미가 확인되지 않아 문구로만 분류한다.
 - 문자·알림톡·이메일 발송은 `Result<Outcome<..>>` 를 돌려준다(이메일은 `Outcome<()>`). `Err` = "나가지 않았음이 확실함", `Ok(Unknown)` = "나갔을 수도 있음".
   - `Sent(receipt)`: 사업자가 받아들임
   - `Unknown(reason)`: 요청이 닿았을 수 있는데 무엇이 나갔는지 모름. **자동으로 다시 보내지 않는다** — 두 번 발송될 수 있다. `reason`(`UnknownReason`, `Display` 지원):
@@ -184,7 +201,7 @@ ALIGO_TEST=Y|N   # 선택
 
 ## 버전
 
-Semver, 0.x 에서는 breaking 변경이 **minor** 를 올린다(`feat!:` 커밋, `chore: release X.Y.Z` 커밋). minor 를 고정(`0.5`)하고 릴리스 커밋을 읽고 올린다. `#[non_exhaustive]` 가 아닌 공개 enum(`Outcome`)에 variant 를 더하거나 시그니처를 바꾸거나 항목을 지우면 breaking 이다. 현재 버전은 `Cargo.toml`. 0.6.0 이 웹훅 수신(`solapi-webhook`, 추가만)과 `Alimtalk::with_custom_fields` 를 더했고(마이그레이션 없음), 0.5.0 이 오류를 `messaging::Result`/`Error` 로 통합(아래 마이그레이션), 0.4.0 템플릿 조회, 0.3.0 `Outcome::Unknown`, 0.2.0 현재 API 시작.
+Semver, 0.x 에서는 breaking 변경이 **minor** 를 올린다(`feat!:` 커밋, `chore: release X.Y.Z` 커밋). minor 를 고정(`0.5`)하고 릴리스 커밋을 읽고 올린다. `#[non_exhaustive]` 가 아닌 공개 enum(`Outcome`)에 variant 를 더하거나 시그니처를 바꾸거나 항목을 지우면 breaking 이다. 현재 버전은 `Cargo.toml`. 0.6.1 이 오류 분류만 고쳤고(`ErrorKind` 에 `InvalidAddress`·`InvalidSender`·`InvalidTemplate`·`Rejected` 추가, 상태 코드·`errorCode` 기준 분류; 신기능 없음, 아래 0.6.1 마이그레이션), 0.6.0 이 웹훅 수신(`solapi-webhook`, 추가만)과 `Alimtalk::with_custom_fields` 를 더했고(마이그레이션 없음), 0.5.0 이 오류를 `messaging::Result`/`Error` 로 통합(아래 마이그레이션), 0.4.0 템플릿 조회, 0.3.0 `Outcome::Unknown`, 0.2.0 현재 API 시작.
 
 ## Tests
 
@@ -195,6 +212,29 @@ cargo test --features solapi -- --ignored test_template   # 템플릿 조회(읽
 ```
 
 실제 사업자를 부르는 테스트(`tests/tester.rs`)는 모두 `#[ignore]` 다.
+
+## 0.6.1 마이그레이션 (동작 변경)
+
+`ErrorKind` 는 `non_exhaustive` 라 컴파일은 그대로 되지만, 아래 입력은 다른 `kind()` 로 나온다. 소비자는 rev(또는 `v0.6.1` 태그)를 올리고 `match` 를 확인한다. 새 variant 4개: `InvalidAddress`, `InvalidSender`, `InvalidTemplate`, `Rejected`.
+
+| 상황 | 0.6.0 | 0.6.1 |
+|---|---|---|
+| 이메일 수신자 SMTP 거절(550·551·553) | `Upstream` | `InvalidAddress` |
+| 이메일 주소 형식 오류(`InvalidInput { field: "receiver" }`) | `InvalidInput` | `InvalidAddress` |
+| 이메일 SMTP 5xx 응답 문구에 sender(발신자 거절) | `Upstream` | `InvalidSender` |
+| 이메일 SMTP 인증 실패(530·534·535·538) | `Upstream` | `AuthFailed` |
+| 이메일 그 밖의 SMTP 5xx, TLS·설정 실패 | `Upstream` | `Rejected` |
+| Solapi 등록 거절 `3010`·`3032` | 문구에 따라 | `InvalidNumber` |
+| Solapi 등록 거절 발신번호 코드(`1060` 등)·발신 프로필 | 문구에 따라(대개 `Upstream`) | `InvalidSender` |
+| Solapi 등록 거절 템플릿 코드(`1042`·`3105` 등) | 문구에 따라(대개 `Upstream`) | `InvalidTemplate` |
+| Solapi `errorCode` `InactiveApiKey` | 문구에 따라 | `AuthFailed` |
+| Solapi·Aligo 거절인데 문구가 어디에도 안 맞음 | `Upstream` | `Rejected` |
+| Solapi HTTP 429·5xx 오류 응답 | 문구에 따라 | `Upstream` |
+| 문구에 "발신번호"만 있음 | `InvalidNumber` | `InvalidSender` |
+| 문구에 "템플릿 번호"만 있음 | `InvalidNumber` | `InvalidTemplate` |
+| 문구에 "수신거부" 등 "수신" 단독 | `InvalidNumber` | `Rejected` (수신번호·수신자·receiver·invalid to 만 `InvalidNumber`) |
+
+변경 요령: ① `ErrorKind` 의 `match` 에 새 arm 을 더한다: 받는 사람 문제는 `InvalidNumber | InvalidAddress`, 계정·발신자 설정 문제는 `InvalidSender | InvalidTemplate | AuthFailed | IpNotAllowed | LowBalance | Config`(운영자가 고쳐야 함), `Rejected` 는 재시도 없이 기록. ② 재시도는 `is_transient()`(= `Upstream`)일 때만, 정책(횟수·대기)은 호출자가 정한다 — 크레이트는 재시도하지 않는다. ③ 이메일 `InvalidInput` 을 받는 사람 문제와 구분하던 곳은 `email::Error::InvalidInput { field, .. }` 로 가른다. ④ 이메일 `is_transient()` 는 이제 SMTP 4xx 만 true(`kind() == Upstream`과 항상 같다).
 
 ## 0.5.0 마이그레이션 (breaking)
 
