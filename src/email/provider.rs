@@ -91,7 +91,9 @@ mod tests {
 
     #[tokio::test]
     async fn other_smtp_replies_are_upstream_and_only_4xx_is_transient() {
-        let busy = send_to(smtp_server("451 try later")).await.expect_err("451");
+        let busy = send_to(smtp_server("451 try later"))
+            .await
+            .expect_err("451");
         assert_eq!(busy.kind(), ErrorKind::Upstream);
         assert!(busy.is_transient());
         let refused = send_to(smtp_server("554 transaction failed"))

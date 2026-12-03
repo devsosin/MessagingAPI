@@ -143,16 +143,6 @@ impl fmt::Display for DeliveryCode {
     }
 }
 
-/// The refusal's kind. A message status code the Solapi status table ties to the receiver number
-/// decides first (`3010` 수신번호 형식 오류, `3032` 미가입자); only without one, Solapi's wording
-/// does ([`ErrorKind::from_message`]).
-pub(super) fn refusal_kind(code: Option<&DeliveryCode>, message: &str) -> ErrorKind {
-    match code.map(DeliveryCode::code) {
-        Some("3010" | "3032") => ErrorKind::InvalidNumber,
-        _ => ErrorKind::from_message(message),
-    }
-}
-
 /// Error body: `{ "errorCode": "…", "errorMessage": "…" }`.
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -178,6 +168,16 @@ impl ErrorResponse {
             code: None,
             message,
         }
+    }
+}
+
+/// The refusal's kind. A message status code the Solapi status table ties to the receiver number
+/// decides first (`3010` 수신번호 형식 오류, `3032` 미가입자); only without one, Solapi's wording
+/// does ([`ErrorKind::from_message`]).
+pub(super) fn refusal_kind(code: Option<&DeliveryCode>, message: &str) -> ErrorKind {
+    match code.map(DeliveryCode::code) {
+        Some("3010" | "3032") => ErrorKind::InvalidNumber,
+        _ => ErrorKind::from_message(message),
     }
 }
 

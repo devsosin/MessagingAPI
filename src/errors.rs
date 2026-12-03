@@ -202,7 +202,11 @@ mod tests {
         ] {
             assert_eq!(ErrorKind::from_message(m), ErrorKind::Upstream, "{m}");
         }
-        for m in ["수신자 번호가 올바르지 않습니다", "Invalid To", "invalid receiver"] {
+        for m in [
+            "수신자 번호가 올바르지 않습니다",
+            "Invalid To",
+            "invalid receiver",
+        ] {
             assert_eq!(ErrorKind::from_message(m), ErrorKind::InvalidNumber, "{m}");
         }
     }
