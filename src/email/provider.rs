@@ -99,7 +99,16 @@ mod tests {
         let refused = send_to(smtp_server("554 transaction failed"))
             .await
             .expect_err("554");
-        assert_eq!(refused.kind(), ErrorKind::Upstream);
+        assert_eq!(refused.kind(), ErrorKind::Rejected);
         assert!(!refused.is_transient());
+    }
+
+    #[tokio::test]
+    async fn a_rejected_sender_is_invalid_sender_and_not_transient() {
+        let error = send_to(smtp_server("553 5.7.1 Sender address rejected"))
+            .await
+            .expect_err("sender");
+        assert_eq!(error.kind(), ErrorKind::InvalidSender);
+        assert!(!error.is_transient());
     }
 }

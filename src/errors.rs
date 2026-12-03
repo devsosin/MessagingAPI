@@ -18,8 +18,17 @@ pub enum ErrorKind {
     /// The receiver email address is wrong: it failed the local check, or the SMTP server
     /// rejected the recipient (550, 551, 553). The email counterpart of [`InvalidNumber`](Self::InvalidNumber).
     InvalidAddress,
-    /// The provider or the network had a problem; nothing points at the request itself.
+    /// The sender is refused: the sender number is not registered or blocked, the sender
+    /// email address is rejected, or the Kakao sender profile is not valid. Fix the account first.
+    InvalidSender,
+    /// The alimtalk template does not exist, is not approved or does not match the message.
+    InvalidTemplate,
+    /// The provider or the network had a problem; nothing points at the request itself. The only
+    /// kind a retry can help.
     Upstream,
+    /// Refused for a reason the crate cannot classify (an unknown provider answer, an SMTP
+    /// 5xx other than the cases above). Not known to be temporary, so not transient.
+    Rejected,
     /// A required setting is missing; nothing was sent.
     Config,
     /// The input was rejected before anything was sent.
@@ -28,8 +37,9 @@ pub enum ErrorKind {
 
 impl ErrorKind {
     /// Classifies a provider error message (Korean or English). Only a fallback for refusals that
-    /// carry no code the crate knows. A bare "번호" is not enough: "발신번호" and "템플릿 번호"
-    /// are not the receiver.
+    /// carry no code the crate knows. A bare "번호" is not enough: "발신번호" is the sender and
+    /// "템플릿 번호" the template, not the receiver. Nothing matches → [`Rejected`](Self::Rejected),
+    /// never `Upstream`: a refusal we cannot read is not known to be temporary.
     #[cfg(any(feature = "aligo", feature = "solapi"))]
     pub(crate) fn from_message(message: &str) -> Self {
         let m = message.to_lowercase();
@@ -52,15 +62,25 @@ impl ErrorKind {
             || m.contains("invalid to")
         {
             Self::InvalidNumber
+        } else if m.contains("발신번호")
+            || m.contains("발신 번호")
+            || m.contains("발신프로필")
+            || m.contains("발신 프로필")
+            || m.contains("sender")
+        {
+            Self::InvalidSender
+        } else if m.contains("템플릿") || m.contains("template") {
+            Self::InvalidTemplate
         } else if mentions_ip(message) {
             Self::IpNotAllowed
         } else {
-            Self::Upstream
+            Self::Rejected
         }
     }
 
-    /// A pure classification: true for [`Upstream`](Self::Upstream) (the provider or the network
-    /// had a moment), false for everything the caller has to fix first.
+    /// A pure classification: true only for [`Upstream`](Self::Upstream) (timeout, connection
+    /// error, 5xx, rate limit), false for everything a retry cannot fix: the receiver, the sender,
+    /// the template, the credentials or balance, the input, or a refusal the crate cannot read.
     ///
     /// The crate never retries and sets no retry policy (count, delay, give-up): it attempts the
     /// send once and returns the classified error. Whether and how to retry is the caller's
@@ -146,7 +166,7 @@ mod tests {
             "tip",
             "keyword monkey",
         ] {
-            assert_eq!(ErrorKind::from_message(m), ErrorKind::Upstream, "{m}");
+            assert_eq!(ErrorKind::from_message(m), ErrorKind::Rejected, "{m}");
         }
         assert_eq!(
             ErrorKind::from_message("IP not allowed"),
@@ -186,7 +206,7 @@ mod tests {
         );
         assert_eq!(
             ErrorKind::from_message("알 수 없는 오류"),
-            ErrorKind::Upstream
+            ErrorKind::Rejected
         );
         assert!(ErrorKind::Upstream.is_transient());
         assert!(!ErrorKind::AuthFailed.is_transient());
@@ -195,12 +215,16 @@ mod tests {
 
     #[test]
     fn only_the_receiver_is_invalid_number() {
-        for m in [
-            "등록되지 않은 발신번호입니다.",
-            "템플릿 번호가 올바르지 않습니다",
-            "invalid sender number",
+        for (m, kind) in [
+            ("등록되지 않은 발신번호입니다.", ErrorKind::InvalidSender),
+            ("invalid sender number", ErrorKind::InvalidSender),
+            (
+                "템플릿 번호가 올바르지 않습니다",
+                ErrorKind::InvalidTemplate,
+            ),
+            ("template not found", ErrorKind::InvalidTemplate),
         ] {
-            assert_eq!(ErrorKind::from_message(m), ErrorKind::Upstream, "{m}");
+            assert_eq!(ErrorKind::from_message(m), kind, "{m}");
         }
         for m in [
             "수신자 번호가 올바르지 않습니다",
@@ -220,6 +244,11 @@ mod tests {
             ErrorKind::LowBalance,
             ErrorKind::IpNotAllowed,
             ErrorKind::InvalidInput,
+            ErrorKind::InvalidSender,
+            ErrorKind::InvalidTemplate,
+            ErrorKind::AuthFailed,
+            ErrorKind::Config,
+            ErrorKind::Rejected,
         ] {
             assert!(!kind.is_transient(), "{kind:?}");
         }

@@ -143,17 +143,14 @@ mod tests {
         // `send-many/detail` (Solapi's example): one refused, one registered → still sent.
         let Outcome::Sent(partly) = send_answer(json!({
             "groupInfo": { "groupId": "G2", "count": { "registeredFailed": 1, "registeredSuccess": 1 } },
-            "failedMessageList": [{ "to": "01099999999", "type": "SMS", "statusCode": "3040",
-                                    "statusMessage": "등록되지 않은 발신번호입니다." }],
+            "failedMessageList": [{ "to": "01099999999", "type": "SMS", "statusCode": "1062",
+                                    "statusMessage": "발신번호 미등록" }],
             "messageList": [{ "messageId": "M1", "statusCode": "2000", "statusMessage": "정상 접수" }]
         })) else {
             panic!("expected sent")
         };
         assert_eq!(partly.group_id(), "G2");
-        assert_eq!(
-            partly.refused()[0].describe(),
-            "3040 등록되지 않은 발신번호입니다."
-        );
+        assert_eq!(partly.refused()[0].describe(), "1062 발신번호 미등록");
 
         // Every message refused: failed now, nothing to wait for.
         let Err(Error::Refused {
