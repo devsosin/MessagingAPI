@@ -234,7 +234,7 @@ ALIGO_TEST=Y|N   # 선택
 
 ## 버전
 
-Semver, 0.x 에서는 breaking 변경이 **minor** 를 올린다(`feat!:` 커밋, `chore: release X.Y.Z` 커밋). minor 를 고정(`0.5`)하고 릴리스 커밋을 읽고 올린다. `#[non_exhaustive]` 가 아닌 공개 enum(`Outcome`)에 variant 를 더하거나 시그니처를 바꾸거나 항목을 지우면 breaking 이다. 현재 버전은 `Cargo.toml`. 0.6.1 이 오류 분류만 고쳤고(`ErrorKind` 에 `InvalidAddress`·`InvalidSender`·`InvalidTemplate`·`Rejected` 추가, 상태 코드·`errorCode` 기준 분류; 신기능 없음, 아래 0.6.1 마이그레이션), 0.6.0 이 웹훅 수신(`solapi-webhook`, 추가만)과 `Alimtalk::with_custom_fields` 를 더했고(마이그레이션 없음), 0.5.0 이 오류를 `messaging::Result`/`Error` 로 통합(아래 마이그레이션), 0.4.0 템플릿 조회, 0.3.0 `Outcome::Unknown`, 0.2.0 현재 API 시작.
+Semver, 0.x 에서는 breaking 변경이 **minor** 를 올린다(`feat!:` 커밋, `chore: release X.Y.Z` 커밋). minor 를 고정(`0.5`)하고 릴리스 커밋을 읽고 올린다. `#[non_exhaustive]` 가 아닌 공개 enum(`Outcome`)에 variant 를 더하거나 시그니처를 바꾸거나 항목을 지우면 breaking 이다. 현재 버전은 `Cargo.toml`. 0.7.0 이 웹훅 수신의 구형 `X-Solapi-Secret` 지원을 지우고(breaking, 아래 0.7.0 마이그레이션) Solapi 웹훅 등록 API 를 더했고(`solapi` feature, 추가만), 0.6.1 이 오류 분류만 고쳤고(`ErrorKind` 에 `InvalidAddress`·`InvalidSender`·`InvalidTemplate`·`Rejected` 추가, 상태 코드·`errorCode` 기준 분류; 신기능 없음, 아래 0.6.1 마이그레이션), 0.6.0 이 웹훅 수신(`solapi-webhook`, 추가만)과 `Alimtalk::with_custom_fields` 를 더했고(마이그레이션 없음), 0.5.0 이 오류를 `messaging::Result`/`Error` 로 통합(아래 마이그레이션), 0.4.0 템플릿 조회, 0.3.0 `Outcome::Unknown`, 0.2.0 현재 API 시작.
 
 ## Tests
 
@@ -245,6 +245,17 @@ cargo test --features solapi -- --ignored test_template   # 템플릿 조회(읽
 ```
 
 실제 사업자를 부르는 테스트(`tests/tester.rs`)는 모두 `#[ignore]` 다.
+
+## 0.7.0 마이그레이션 (breaking)
+
+웹훅 수신에서 구형 `X-Solapi-Secret` 헤더 지원을 지웠다. 이 값은 요청마다 같아서 유출되면 어떤 본문이든 위조할 수 있고 변조·재전송도 못 막는다(Solapi 문서도 새 연동에는 쓰지 말라고 한다). 서명 검증(`X-Solapi-Signature`)은 그대로다. 소비자는 rev(또는 `v0.7.0` 태그)를 올린다.
+
+- 삭제: `WebhookHeaders::secret_id()`(와 내부 `secret` 필드, `x-solapi-secret` 읽기), `SolapiWebhook::allow_legacy_secret_header()`. 이 둘을 쓰지 않으면 코드 수정은 없다.
+- 동작: 서명 헤더 없이 `X-Solapi-Secret` 만 오는 요청은 이제 항상 `WebhookError::MissingSignature`(401). Solapi 는 웹훅에 secret 이 있을 때만 서명 헤더를 보내므로, secret 없이 등록한 웹훅이 있으면 secret 을 넣어 다시 등록한다(아래 `register_webhook`).
+- 그대로: `SolapiWebhook::new`, `verify_and_parse`, `verify_any`, `WebhookHeaders::from_lookup`, 자유 함수 `secret_id`(이름 유지, 서명 키 `hex(SHA1(secret))` 를 돌려준다. 테스트에서 서명을 만들 때 쓴다).
+- 소비자 확인(SosinCommerce-BE, features `aligo`·`solapi`·`solapi-webhook`): `SolapiWebhook::new`·`verify_and_parse`·`WebhookHeaders::from_lookup`·`secret_id` 만 쓰므로 rev 만 올리면 된다. `allow_legacy_secret_header`·`h.secret_id()` 를 쓰는 코드가 있으면 지운다.
+- 추가(호환): `Solapi::register_webhook`·`list_webhooks`·`update_webhook`·`delete_webhook`, `solapi::types::{Webhook, WebhookEvent, WebhookStatus, WebhookUpdate, generate_webhook_secret}`, `solapi::Error` 변경 없음. feature `solapi` 가 `serde_json` 을 함께 켠다(새 의존성 아님, 기존 선택 의존성).
+- 새 흐름(등록): `generate_webhook_secret()` → `list_webhooks()` 로 같은 URL·이벤트가 있는지 보고 → 없으면 `register_webhook(&WebhookEvent::SingleReport, url, &secret)`(있고 `INACTIVE` 면 `update_webhook(.., status Active)`, secret 을 바꿔야 하면 `delete_webhook` 후 재등록) → secret 저장 → `SolapiWebhook::new(&secret)`. 자세한 예는 위 "웹훅 등록 관리".
 
 ## 0.6.1 마이그레이션 (동작 변경)
 

@@ -223,22 +223,6 @@ impl WebhookList {
     }
 }
 
-#[derive(Deserialize)]
-#[serde(untagged)]
-enum RawList {
-    Bare(Vec<Webhook>),
-    Wrapped(WrappedList),
-}
-
-#[derive(Deserialize)]
-struct WrappedList {
-    webhooks: Option<Vec<Webhook>>,
-    #[serde(rename = "webhookList")]
-    webhook_list: Option<Vec<Webhook>>,
-    list: Option<Vec<Webhook>>,
-    data: Option<Vec<Webhook>>,
-}
-
 impl TryFrom<RawList> for WebhookList {
     type Error = String;
 
@@ -258,6 +242,22 @@ impl TryFrom<RawList> for WebhookList {
                 }),
         }
     }
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum RawList {
+    Bare(Vec<Webhook>),
+    Wrapped(WrappedList),
+}
+
+#[derive(Deserialize)]
+struct WrappedList {
+    webhooks: Option<Vec<Webhook>>,
+    #[serde(rename = "webhookList")]
+    webhook_list: Option<Vec<Webhook>>,
+    list: Option<Vec<Webhook>>,
+    data: Option<Vec<Webhook>>,
 }
 
 /// A random secret for [`Solapi::register_webhook`](crate::solapi::Solapi::register_webhook):
