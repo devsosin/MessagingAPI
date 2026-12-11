@@ -36,16 +36,14 @@ const TOLERANCE: Duration = Duration::from_secs(300);
 /// verifier with it, or try candidates with [`verify_any`](Self::verify_any).
 #[derive(Clone)]
 pub struct SolapiWebhook {
-    /// `hex(SHA1(secret))`: the HMAC key and the `X-Solapi-Secret` value.
+    /// `hex(SHA1(secret))`: the HMAC key.
     key: String,
     tolerance: Duration,
     max_body: usize,
-    legacy_secret_header: bool,
 }
 
 impl SolapiWebhook {
-    /// Uses `secret` (plain text). Defaults: 300 s time tolerance, 1 MB body limit, the legacy
-    /// `X-Solapi-Secret` header refused.
+    /// Uses `secret` (plain text). Defaults: 300 s time tolerance, 1 MB body limit.
     ///
     /// # Errors
     ///
@@ -62,7 +60,6 @@ impl SolapiWebhook {
             key: secret_id(secret),
             tolerance: TOLERANCE,
             max_body: MAX_BODY,
-            legacy_secret_header: false,
         })
     }
 
@@ -86,14 +83,6 @@ impl SolapiWebhook {
     /// server's own limit at or above Solapi's "Maximum Size" setting.
     pub fn with_max_body(mut self, bytes: usize) -> Self {
         self.max_body = bytes;
-        self
-    }
-
-    /// Accepts a request with only the legacy `X-Solapi-Secret` header (no signature). That value
-    /// is the same on every request, so it cannot stop tampering or replays: use it only while the
-    /// console cannot send signatures.
-    pub fn allow_legacy_secret_header(mut self, allow: bool) -> Self {
-        self.legacy_secret_header = allow;
         self
     }
 
@@ -184,18 +173,9 @@ impl SolapiWebhook {
         if body.len() > self.max_body {
             return Err(WebhookError::TooLarge);
         }
-        if let Some(header) = headers.signature() {
-            return self.check_signature(header, body, now_unix);
-        }
-        match headers.secret_id() {
-            Some(given) if self.legacy_secret_header => {
-                if constant_time_eq(given.as_bytes(), self.key.as_bytes()) {
-                    Ok(())
-                } else {
-                    Err(WebhookError::SignatureMismatch)
-                }
-            }
-            _ => Err(WebhookError::MissingSignature),
+        match headers.signature() {
+            Some(header) => self.check_signature(header, body, now_unix),
+            None => Err(WebhookError::MissingSignature),
         }
     }
 
@@ -241,13 +221,13 @@ impl fmt::Debug for SolapiWebhook {
         f.debug_struct("SolapiWebhook")
             .field("tolerance", &self.tolerance)
             .field("max_body", &self.max_body)
-            .field("legacy_secret_header", &self.legacy_secret_header)
             .finish_non_exhaustive()
     }
 }
 
-/// `hex(SHA1(secret))`: the value Solapi sends as `X-Solapi-Secret` and the signing key. Use it to
-/// index candidate secrets by [`WebhookHeaders::secret_id`]; never log or store it with the body.
+/// `hex(SHA1(secret))`: the key Solapi signs with (`X-Solapi-Signature` is an HMAC-SHA256 under it).
+/// It is as secret as the secret itself: never log it or store it with the body. [`SolapiWebhook`]
+/// derives it for you; call this only to build a signature yourself, e.g. in tests.
 pub fn secret_id(secret: &str) -> String {
     Sha1::digest(secret.as_bytes())
         .iter()
@@ -279,8 +259,4 @@ fn from_hex(text: &str) -> Option<Vec<u8>> {
         .step_by(2)
         .map(|i| u8::from_str_radix(&text[i..i + 2], 16).ok())
         .collect()
-}
-
-fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    a.len() == b.len() && a.iter().zip(b).fold(0, |acc, (x, y)| acc | (x ^ y)) == 0
 }

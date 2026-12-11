@@ -27,10 +27,9 @@ fn signed(t: i64, sig: &str) -> String {
     format!("t={t},v1={sig}")
 }
 
-fn headers<'a>(signature: Option<&'a str>, secret: Option<&'a str>) -> WebhookHeaders<'a> {
+fn headers(signature: Option<&str>) -> WebhookHeaders<'_> {
     WebhookHeaders::from_lookup(|name| match name {
         "x-solapi-signature" => signature,
-        "x-solapi-secret" => secret,
         "x-solapi-event-name" => Some("SINGLE-REPORT"),
         _ => None,
     })
@@ -41,7 +40,7 @@ fn hook() -> SolapiWebhook {
 }
 
 fn reject(hook: &SolapiWebhook, body: &str, header: &str, now: i64) -> WebhookError {
-    hook.verify_at(body.as_bytes(), &headers(Some(header), None), now)
+    hook.verify_at(body.as_bytes(), &headers(Some(header)), now)
         .unwrap_err()
 }
 
@@ -64,7 +63,7 @@ fn secret_id_is_sha1_hex() {
 fn fixed_vector_verifies_and_parses() {
     let sig = signed(T, SIG);
     let reports = hook()
-        .verify_and_parse_at(BODY.as_bytes(), &headers(Some(&sig), None), T + 10)
+        .verify_and_parse_at(BODY.as_bytes(), &headers(Some(&sig)), T + 10)
         .unwrap();
     assert_eq!(reports.len(), 1);
     let r = &reports[0];
@@ -117,7 +116,7 @@ fn malformed_and_missing_headers_are_rejected() {
             "{header}"
         );
     }
-    let none = headers(None, None);
+    let none = headers(None);
     assert_eq!(
         h.verify_at(BODY.as_bytes(), &none, T).unwrap_err(),
         WebhookError::MissingSignature
@@ -128,7 +127,7 @@ fn malformed_and_missing_headers_are_rejected() {
 fn tolerance_boundary() {
     let h = hook();
     let sig = signed(T, SIG);
-    let check = |now| h.verify_at(BODY.as_bytes(), &headers(Some(&sig), None), now);
+    let check = |now| h.verify_at(BODY.as_bytes(), &headers(Some(&sig)), now);
     assert!(check(T + 300).is_ok());
     assert!(check(T - 300).is_ok());
     assert_eq!(
@@ -143,27 +142,9 @@ fn tolerance_boundary() {
         .unwrap()
         .with_tolerance(Duration::from_secs(600));
     assert!(
-        wide.verify_at(BODY.as_bytes(), &headers(Some(&sig), None), T + 600)
+        wide.verify_at(BODY.as_bytes(), &headers(Some(&sig)), T + 600)
             .is_ok()
     );
-}
-
-#[test]
-fn legacy_secret_header_needs_the_option() {
-    let h = headers(None, Some(SECRET_ID));
-    assert_eq!(
-        hook().verify_at(BODY.as_bytes(), &h, T).unwrap_err(),
-        WebhookError::MissingSignature
-    );
-    let legacy = hook().allow_legacy_secret_header(true);
-    assert!(legacy.verify_at(BODY.as_bytes(), &h, T).is_ok());
-    assert_eq!(
-        legacy
-            .verify_at(BODY.as_bytes(), &headers(None, Some("00")), T)
-            .unwrap_err(),
-        WebhookError::SignatureMismatch
-    );
-    assert_eq!(headers(None, Some(SECRET_ID)).secret_id(), Some(SECRET_ID));
 }
 
 #[test]
@@ -172,7 +153,7 @@ fn size_is_checked_before_anything_else() {
     // No signature at all, yet the size is what is reported.
     assert_eq!(
         small
-            .verify_at(BODY.as_bytes(), &headers(None, None), T)
+            .verify_at(BODY.as_bytes(), &headers(None), T)
             .unwrap_err(),
         WebhookError::TooLarge
     );
@@ -188,12 +169,10 @@ fn verify_any_returns_the_matching_position() {
     ];
     let sig = signed(T, SIG);
     let (idx, reports) =
-        SolapiWebhook::verify_any_at(&hooks, BODY.as_bytes(), &headers(Some(&sig), None), T)
-            .unwrap();
+        SolapiWebhook::verify_any_at(&hooks, BODY.as_bytes(), &headers(Some(&sig)), T).unwrap();
     assert_eq!((idx, reports.len()), (1, 1));
-    let err =
-        SolapiWebhook::verify_any_at(&hooks[..1], BODY.as_bytes(), &headers(Some(&sig), None), T)
-            .unwrap_err();
+    let err = SolapiWebhook::verify_any_at(&hooks[..1], BODY.as_bytes(), &headers(Some(&sig)), T)
+        .unwrap_err();
     assert!(matches!(
         err,
         Error::Solapi(solapi::Error::Webhook(WebhookError::SignatureMismatch))

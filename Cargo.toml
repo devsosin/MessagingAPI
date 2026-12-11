@@ -1,6 +1,6 @@
 [package]
 name = "messaging"
-version = "0.6.1"
+version = "0.7.0"
 edition = "2024"
 
 [dependencies]
@@ -33,8 +33,8 @@ tokio = { version = "1.47.1", features = ["macros", "rt-multi-thread"] }
 [features]
 email = ["dep:lettre"]
 aligo = ["dep:reqwest", "dep:serde", "reqwest/form", "reqwest/multipart"]
-solapi = ["dep:reqwest", "dep:serde", "dep:time", "dep:uuid", "dep:hmac", "dep:sha2"]
-solapi-webhook = ["solapi", "dep:sha1", "dep:serde_json", "time/parsing"]
+solapi = ["dep:reqwest", "dep:serde", "dep:time", "dep:uuid", "dep:hmac", "dep:sha2", "dep:serde_json"]
+solapi-webhook = ["solapi", "dep:sha1", "time/parsing"]
 
 # Harness lint set.
 [lints.rust]

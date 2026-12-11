@@ -9,7 +9,7 @@ pub enum WebhookError {
     /// The body is longer than the configured limit; nothing was read.
     #[error("webhook body too large")]
     TooLarge,
-    /// No `X-Solapi-Signature` header (and no allowed legacy secret header).
+    /// No `X-Solapi-Signature` header. Solapi sends it only when the webhook has a secret.
     #[error("webhook signature header missing")]
     MissingSignature,
     /// The signature header is not `t=<unix seconds>,v1=<hex>`.

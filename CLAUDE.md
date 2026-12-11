@@ -2,7 +2,7 @@
 
 Used by: TreadyServer, SosinCommerce-BE (both pin this crate by git rev) *(workspace)*.
 
-Rust library (crate `messaging`, edition 2024) that sends messages through Korean providers (Aligo SMS/MMS, Solapi Kakao 알림톡, SMTP email). Each provider is a Cargo feature (`aligo`, `solapi`, `email`), so consumers enable only what they need; `solapi-webhook` (off by default, adds `sha1`/`serde_json`) receives Solapi webhooks (`src/solapi/webhook`, `SOLAPI_WEBHOOK_SECRET`). GitHub: `devsosin/MessagingAPI`. Usage and code examples live in `README.md` (Korean); link to it, do not copy examples here.
+Rust library (crate `messaging`, edition 2024) that sends messages through Korean providers (Aligo SMS/MMS, Solapi Kakao 알림톡, SMTP email). Each provider is a Cargo feature (`aligo`, `solapi`, `email`), so consumers enable only what they need (`solapi` also manages webhook registration: `register_webhook`, `list_webhooks`, …); `solapi-webhook` (off by default, adds `sha1`) receives Solapi webhooks (`src/solapi/webhook`, `SOLAPI_WEBHOOK_SECRET`). GitHub: `devsosin/MessagingAPI`. Usage and code examples live in `README.md` (Korean); link to it, do not copy examples here.
 
 ## Public API
 
@@ -42,6 +42,7 @@ CI (`.github/workflows/rust.yml`, PRs to `master`) runs the same commands. `miss
 
 - `tests/outcome.rs`: unit-style tests against a mock server (no provider network).
 - `tests/webhook.rs`: webhook verification/parsing with fixed vectors (feature `solapi-webhook`, no network).
+- `tests/registration.rs`: webhook registration API against a local mock server (feature `solapi`, no provider network).
 - `tests/tester.rs`: live tests, all `#[ignore]`; run with `--ignored` (e.g. `cargo test --features solapi -- --ignored test_template`). They load `.env` (git-ignored; never print or commit values). Key names:
   - Solapi: `SOLAPI_API_KEY`, `SOLAPI_API_SECRET`, `SOLAPI_PF_ID`, `SOLAPI_SENDER_NUMBER`; the delivery test also needs `SOLAPI_TEST_RECEIVER`, `SOLAPI_TEST_TEMPLATE_ID`, `SOLAPI_TEST_VARIABLES`.
   - Aligo: `ALIGO_API_KEY`, `ALIGO_USER_ID`, `ALIGO_SENDER_NUMBER`, optional `ALIGO_TEST`.
@@ -61,5 +62,5 @@ A PR that changes structure, commands, public API rules, features or env var nam
 
 - Issue ids are `MSG-NNN`; issue title format `[MSG-NNN] summary`. Labels: `provider:aligo|solapi|email` plus type labels.
 - Commits: Conventional Commits with the issue id in parentheses at the end, e.g. `feat(solapi): send through messages/v4/send-many/detail (MSG-002)`. Breaking API changes use `feat!:`.
-- Releases are a separate `chore: release X.Y.Z …` commit that bumps `version` in `Cargo.toml` (currently 0.6.1; pre-1.0, breaking changes bump the minor) and updates README.
+- Releases are a separate `chore: release X.Y.Z …` commit that bumps `version` in `Cargo.toml` (currently 0.7.0; pre-1.0, breaking changes bump the minor) and updates README.
 - `Cargo.lock` is git-ignored (library).
