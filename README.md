@@ -9,7 +9,7 @@ messaging = { path = "../MessagingAPI", features = ["aligo", "solapi", "email"] 
 | feature | 사업자 | 용도 |
 |---|---|---|
 | `aligo` | Aligo | 문자(SMS·LMS), 이미지 문자(MMS), 잔여 건수 |
-| `solapi` | Solapi | 카카오 알림톡, 전달 결과 조회, 템플릿 조회, 잔액 |
+| `solapi` | Solapi | 카카오 알림톡, 전달 결과 조회, 템플릿 조회, 잔액, 웹훅 등록 관리 |
 | `email` | SMTP (naver, gmail) | 이메일 |
 
 TLS 는 rustls 를 쓴다(reqwest, lettre).
@@ -126,6 +126,39 @@ if template.is_approved() { /* template.variable_names() 로 Alimtalk 변수 확
 - `pf_id` 는 응답의 `channel_id()` 와 같은 값이다.
 - 발송할 때 변수를 템플릿과 자동으로 맞춰 보지는 않는다. `variable_names()` 와 직접 비교한다.
 
+### 웹훅 등록 관리 (feature `solapi`)
+
+콘솔 대신 API 로 웹훅을 등록·조회·수정·삭제한다(`POST/GET/PUT/DELETE /webhook/v1/outgoing`). 알림톡 발송과 같은 `Solapi` 클라이언트와 같은 HMAC-SHA256 인증을 쓴다. 수신 검증은 `solapi-webhook` feature 다.
+
+```rust
+use messaging::solapi::types::{WebhookEvent, WebhookStatus, WebhookUpdate, generate_webhook_secret};
+use messaging::types::Outcome;
+
+// 계정당 웹훅은 기본 2개: 먼저 조회해서 있으면 고치거나 지우고 등록한다.
+for hook in solapi.list_webhooks().await? {
+    if hook.event() == &WebhookEvent::SingleReport && hook.url() == my_url {
+        // INACTIVE(8회 연속 실패) 면 다시 켠다. secret 은 바꿀 수 없다고 보고(문서에 없음) 바꾸려면 delete 후 재등록.
+        if hook.status() != &WebhookStatus::Active {
+            solapi.update_webhook(hook.webhook_id(), &WebhookUpdate::new().status(WebhookStatus::Active)).await?;
+        }
+    }
+}
+
+let secret = generate_webhook_secret(); // 64자 hex. 저장해 두고 SolapiWebhook::new(&secret) 에 같은 값을 넘긴다
+match solapi.register_webhook(&WebhookEvent::SingleReport, "https://example.com/webhooks/solapi", &secret).await? {
+    Outcome::Sent(hook) => { /* hook.webhook_id() 저장, secret 저장 */ }
+    Outcome::Unknown(_) => { /* 등록됐을 수 있다: 재등록 말고 list_webhooks 로 확인 */ }
+}
+solapi.delete_webhook("WH…").await?;
+```
+
+- `register_webhook` 은 `Result<Outcome<Webhook>>`: 발송과 같은 규칙이다. 연결이 안 열린 실패만 `Err`, 그 밖의 전송 실패·5xx·못 읽는 응답은 `Ok(Outcome::Unknown)`(등록됐을 수 있으니 자동 재시도 금지, `list_webhooks` 로 확인). 수정·삭제는 같은 요청을 다시 보내도 같은 결과라 `Err` 로만 알리고 재시도해도 된다.
+- secret 은 Solapi 가 선택값으로 두지만 이 크레이트는 필수로 받는다(secret 이 없으면 서명 헤더가 안 와서 검증할 수 없다). Solapi 는 secret 을 돌려주지 않으니 호출자가 저장한다. `generate_webhook_secret()` 은 UUID v4 둘로 만든 64자 hex 다(길이·문자 규칙이 문서에 없어 hex 로 했다).
+- `list_webhooks` 응답은 문서에 예시가 없어, 배열 그대로 또는 `webhooks`·`webhookList`·`list`·`data` 아래의 배열을 읽고 그 밖의 모양은 빈 목록이 아니라 오류다. `update_webhook` 은 응답에 웹훅이 있으면 `Some`, 없으면 `None` 이고 2xx 면 성공이다. `delete_webhook` 도 2xx 면 성공이다.
+- **미검증**: 문서 예시는 `Authorization: Bearer <API_KEY>` 인데 이 크레이트는 Solapi 일반 API 와 같은 HMAC-SHA256 으로 보낸다. 실계정으로 확인하지 않았다(라이브 테스트 없음). 웹훅 API 가 HMAC 를 거절하면 `Refused`(인증 오류)로 나오니, 첫 사용 때 확인한다.
+- 등록 한도는 계정당 기본 2개. 초과하면 `Err(Refused)`.
+- 문서에 요청·응답 모양이 없는 `POST /webhook/v1/outgoing-test` 와 `GET /webhook/v1/events` 는 아직 없다.
+
 ## Email
 
 ```rust
@@ -170,7 +203,7 @@ actix 도 같다: `req.headers().get(n)` 로 `from_lookup` 을 만들고 `web::B
 - **폴링은 유지**: 1단계는 웹훅을 "결과가 도착했다"는 신호와 중복 제거로 쓰고(필요하면 `group_messages` 로 한 번 더 읽어 기존 판정 재사용), 폴링은 간격만 늘려 안전망으로 둔다. 대체발송 유예와 24시간 포기 같은 타이머, 웹훅 `INACTIVE`·서버 장애는 폴링이 메운다.
 - **발송에 id 싣기**: `Alimtalk::with_custom_fields([("order", "42")])` 로 보낸 값이 리포트의 `custom_fields()` 로 돌아오면 조회 없이 매칭할 수 있다(Solapi 가 돌려주는지는 시험 발송으로 확인).
 
-Solapi 콘솔 설정: 웹훅 → 이벤트 "메시지 리포트", 수신 URL(HTTPS), secret(서버가 `SolapiWebhook` 에 넘기는 값과 같게), Timeout·Interval Time·Maximum Size 는 기본값에서 시작한다(Maximum Size 는 서버 body 제한 이하, 문서상 약 500KB). 시험 발송으로 실제 헤더·재시도 시각·대체발송 형태를 확인한 뒤 확정한다. 계정당 웹훅은 기본 2개.
+Solapi 설정(콘솔 또는 위 `register_webhook`): 웹훅 → 이벤트 "메시지 리포트", 수신 URL(HTTPS), secret(서버가 `SolapiWebhook` 에 넘기는 값과 같게), Timeout·Interval Time·Maximum Size 는 기본값에서 시작한다(Maximum Size 는 서버 body 제한 이하, 문서상 약 500KB). 시험 발송으로 실제 헤더·재시도 시각·대체발송 형태를 확인한 뒤 확정한다. 계정당 웹훅은 기본 2개.
 
 ## Environment Variables
 

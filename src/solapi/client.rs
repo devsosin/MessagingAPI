@@ -1,8 +1,9 @@
 use super::{
     Error, Solapi,
     types::{
-        Alimtalk, Balance, MAX_MESSAGES, MessageListResponse, MessageStatus, SendManyBody,
-        SendReceipt, SendableTemplateQuery, Template,
+        Alimtalk, Balance, MAX_MESSAGES, MessageListResponse, MessageStatus, NewWebhook,
+        SendManyBody, SendReceipt, SendableTemplateQuery, Template, Webhook, WebhookEvent,
+        WebhookList, WebhookUpdate,
     },
 };
 use crate::{Result, types::Outcome};
@@ -91,5 +92,131 @@ impl Solapi {
         Ok(self
             .get(&format!("kakao/v2/templates/{template_id}"))
             .await?)
+    }
+}
+
+impl Solapi {
+    /// Registers a webhook (`POST webhook/v1/outgoing`). Solapi then posts `event` reports to
+    /// `url`, signed with `secret` (see [`SolapiWebhook`](super::webhook::SolapiWebhook), feature
+    /// `solapi-webhook`). The secret is required here, although Solapi treats it as optional: an
+    /// unsigned webhook cannot be verified. Make one with [`generate_webhook_secret`](super::types::generate_webhook_secret).
+    ///
+    /// An account holds a few webhooks (2 by default): [`list_webhooks`](Self::list_webhooks)
+    /// first, and replace an existing one instead of adding a third. `Ok(Outcome::Unknown)` means
+    /// the webhook may exist: list before registering again.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidInput`] for a `url` that is not `http(s)://` or an empty `secret`,
+    /// [`Error::Refused`] when Solapi refuses (limit reached, bad URL, credentials),
+    /// [`Error::Transport`] when the connection never opened.
+    pub async fn register_webhook(
+        &self,
+        event: &WebhookEvent,
+        url: &str,
+        secret: &str,
+    ) -> Result<Outcome<Webhook>> {
+        check_url(url)?;
+        if secret.is_empty() {
+            return Err(Error::InvalidInput {
+                field: "secret",
+                reason: "empty",
+            }
+            .into());
+        }
+        Ok(self
+            .post_webhook(&NewWebhook::new(event, url, secret))
+            .await?)
+    }
+
+    /// The webhooks of the account (`GET webhook/v1/outgoing`).
+    ///
+    /// The Solapi doc shows no example of this answer. A bare array and an object holding the
+    /// array under `webhooks`, `webhookList`, `list` or `data` are read; anything else is an
+    /// error, never an empty list.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Refused`] or [`Error::Transport`] (also for an answer of an unknown shape).
+    pub async fn list_webhooks(&self) -> Result<Vec<Webhook>> {
+        let list: WebhookList = self.get("webhook/v1/outgoing").await?;
+        Ok(list.into_webhooks())
+    }
+
+    /// Changes a webhook's URL and/or status (`PUT webhook/v1/outgoing/:webhookId`), e.g.
+    /// reactivates an `INACTIVE` one. Returns the updated webhook when Solapi's answer carries
+    /// it (the doc shows no response), otherwise `None`: list again to see it. Safe to retry.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidInput`] for a malformed id, a `url` that is not `http(s)://` or an update
+    /// that sets nothing; [`Error::Refused`] or [`Error::Transport`].
+    pub async fn update_webhook(
+        &self,
+        webhook_id: &str,
+        update: &WebhookUpdate,
+    ) -> Result<Option<Webhook>> {
+        check_webhook_id(webhook_id)?;
+        if update.is_empty() {
+            return Err(Error::InvalidInput {
+                field: "update",
+                reason: "nothing to change",
+            }
+            .into());
+        }
+        if let Some(url) = update.url_ref() {
+            check_url(url)?;
+        }
+        let answer = self
+            .send_idempotent(
+                reqwest::Method::PUT,
+                &format!("webhook/v1/outgoing/{webhook_id}"),
+                Some(update),
+            )
+            .await?;
+        // An answer that is not a webhook (or empty) is not an error: the 2xx says it was applied.
+        Ok(serde_json::from_slice(&answer).ok())
+    }
+
+    /// Deletes a webhook (`DELETE webhook/v1/outgoing/:webhookId`); any 2xx is success. Safe to retry.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::InvalidInput`] for a malformed id; [`Error::Refused`] or [`Error::Transport`].
+    pub async fn delete_webhook(&self, webhook_id: &str) -> Result<()> {
+        check_webhook_id(webhook_id)?;
+        self.send_idempotent(
+            reqwest::Method::DELETE,
+            &format!("webhook/v1/outgoing/{webhook_id}"),
+            None::<&()>,
+        )
+        .await?;
+        Ok(())
+    }
+}
+
+/// Webhook ids are alphanumeric (`WH…`); anything else must not reach the path.
+fn check_webhook_id(id: &str) -> std::result::Result<(), Error> {
+    if id.is_empty()
+        || !id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+    {
+        return Err(Error::InvalidInput {
+            field: "webhook_id",
+            reason: "empty or not alphanumeric",
+        });
+    }
+    Ok(())
+}
+
+fn check_url(url: &str) -> std::result::Result<(), Error> {
+    if url.starts_with("https://") || url.starts_with("http://") {
+        Ok(())
+    } else {
+        Err(Error::InvalidInput {
+            field: "url",
+            reason: "must start with https:// (or http://)",
+        })
     }
 }
