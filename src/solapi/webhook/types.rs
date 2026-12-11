@@ -10,17 +10,15 @@ use crate::{http::NumberOrText, solapi::errors::DeliveryCode, solapi::types::Sta
 #[derive(Clone, Copy, Default)]
 pub struct WebhookHeaders<'a> {
     signature: Option<&'a str>,
-    secret: Option<&'a str>,
     event: Option<&'a str>,
 }
 
 impl<'a> WebhookHeaders<'a> {
-    /// Reads `X-Solapi-Signature`, `X-Solapi-Secret` and `X-Solapi-Event-Name` through `lookup`,
+    /// Reads `X-Solapi-Signature` and `X-Solapi-Event-Name` through `lookup`,
     /// which takes a lowercase header name, e.g. `|n| headers.get(n).and_then(|v| v.to_str().ok())`.
     pub fn from_lookup(lookup: impl Fn(&str) -> Option<&'a str>) -> Self {
         Self {
             signature: lookup("x-solapi-signature"),
-            secret: lookup("x-solapi-secret"),
             event: lookup("x-solapi-event-name"),
         }
     }
@@ -33,12 +31,6 @@ impl<'a> WebhookHeaders<'a> {
     /// `X-Solapi-Event-Name`, when sent.
     pub(super) fn event(&self) -> Option<&'a str> {
         self.event
-    }
-
-    /// The `X-Solapi-Secret` value (`SHA1(secret)` in hex), to pick a candidate secret. It equals
-    /// the signing key: never log or store it, and compare it in constant time.
-    pub fn secret_id(&self) -> Option<&'a str> {
-        self.secret
     }
 }
 
